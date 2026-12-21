@@ -17,7 +17,18 @@ type Post = {
   comments: number;
 };
 
-const categories = ['All', 'Braids', 'Wigs', 'Natural Hair', 'Haircuts', 'Nails', 'Lashes', 'Makeup', 'Locs', 'Treatments'];
+const categories = ['All', 'Braids', 'Locs', 'Lashes', 'Nails', 'Haircuts', 'Hair', 'Wigs', 'Natural Hair', 'Makeup', 'Treatments'];
+const desktopSections = [
+  { title: 'Braids', categories: ['Braids'] },
+  { title: 'Locs', categories: ['Locs'] },
+  { title: 'Lashes', categories: ['Lashes'] },
+  { title: 'Nails', categories: ['Nails'] },
+  { title: 'Haircuts', categories: ['Haircuts'] },
+  { title: 'Hair', categories: ['Hair', 'Wigs', 'Natural Hair'] },
+  { title: 'Makeup', categories: ['Makeup'] },
+  { title: 'Treatments', categories: ['Treatments'] },
+];
+const featuredRatios = ['0.84', '1.0', '1.1', '0.91', '1.12', '0.85', '0.94', '0.78', '0.95', '1.04', '0.9', '0.8'];
 
 const startingPosts: Post[] = [
   { id: 'braids-1', category: 'Braids', title: 'Boho Knotless Braids', vendor: 'Amara Braids Studio', service: 'Medium boho knotless braids', location: 'Lekki, Lagos', price: '₦85,000', image: '/reference/braids-clean.jpg', ratio: '0.69', description: 'Lightweight knotless braids with soft boho curls, finished to frame your face.', likes: 284, comments: 18 },
@@ -73,7 +84,8 @@ export default function Home() {
 
   const visiblePosts = useMemo(() => {
     let result = posts;
-    if (category !== 'All') result = result.filter(post => post.category === category);
+    if (category === 'Hair') result = result.filter(post => ['Braids', 'Locs', 'Natural Hair', 'Wigs', 'Haircuts'].includes(post.category));
+    else if (category !== 'All') result = result.filter(post => post.category === category);
     if (query.trim()) {
       const term = query.toLowerCase();
       result = result.filter(post => `${post.title} ${post.vendor} ${post.service} ${post.category} ${post.location}`.toLowerCase().includes(term));
@@ -109,6 +121,7 @@ export default function Home() {
     setPosts(current => [...current, ...additions]);
     setExtraPage(current => current + 1);
   };
+  const featuredColumns = Array.from({ length: 6 }, (_, columnIndex) => [posts[columnIndex], posts[columnIndex + 6]].filter((post): post is Post => Boolean(post)));
 
   return <main className="blook-app">
     <header className="site-header">
@@ -117,10 +130,16 @@ export default function Home() {
       <div className="header-actions">
         <button className="create-post-button" aria-label="Create a post" onClick={() => setShowCreate(true)}><Icon name="plus" size={25}/><span>Create</span></button>
         <button className="icon-action message-action" aria-label="Messages" onClick={() => setPage('messages')}><Icon name="chat" size={24}/></button>
+        <button className={`icon-action desktop-profile ${page === 'profile' ? 'active' : ''}`} aria-label="Profile and saved ideas" onClick={() => setPage('profile')}><Icon name="profile" size={22}/></button>
       </div>
     </header>
 
     {page !== 'profile' && page !== 'messages' && <nav className="category-strip" aria-label="Beauty categories">{categories.map(item => <button key={item} onClick={() => { setCategory(item); setQuery(''); setPage('discover'); }} className={category === item && page === 'discover' ? 'selected' : ''}>{item}</button>)}</nav>}
+
+    {page === 'discover' && <section className="desktop-discovery" aria-label="Beauty discovery sections">
+      {category === 'All' && <><section className="desktop-hero"><div className="desktop-hero-copy"><p className="eyebrow">Your next look starts here</p><h1>Beauty, made discoverable.</h1><p>Discover fresh inspiration, local beauty pros, and services for every version of you.</p></div><div className="desktop-featured-row">{featuredColumns.map((column, columnIndex) => <div className="desktop-featured-column" key={`featured-column-${columnIndex}`}>{column.map((post, rowIndex) => { const ratioIndex = columnIndex + rowIndex * 6; return <article className="desktop-post-card desktop-featured-card" key={`featured-${post.id}`}><div className="desktop-post-image" style={{ aspectRatio: featuredRatios[ratioIndex] || post.ratio }}><button className="desktop-post-open" aria-label={`View ${post.title}`} onClick={() => setDetail(post)}><img src={post.image} alt={post.title}/></button><button className={`post-like ${liked.includes(post.id) ? 'is-liked' : ''}`} aria-label="Like post" onClick={() => toggleLike(post.id)}><Icon name="heart" size={18}/></button><button className={`post-save ${saved.includes(post.id) ? 'is-saved' : ''}`} aria-label="Save post" onClick={() => toggleSave(post.id)}><Icon name="bookmark" size={16}/></button></div><button className="post-copy" onClick={() => setDetail(post)}><span className="post-title">{post.title}</span><span className="post-vendor">{post.vendor}</span><span className="post-price">{post.price}</span></button></article>; })}</div>)}</div></section><div className="desktop-section-index"><div><p className="eyebrow">Find your people</p><h2>Explore by service</h2></div><p>Browse a style you love, then meet the professional who can make it yours.</p></div></>}
+      {desktopSections.filter(section => category === 'All' || section.title === category || section.categories.includes(category)).map(section => { const sectionPosts = posts.filter(post => section.categories.includes(post.category)); return sectionPosts.length ? <section className="desktop-section" key={section.title}><div className="desktop-section-heading"><div><p className="eyebrow">Discover services</p><h2>{section.title}</h2></div><button onClick={() => setCategory(section.title)}>See all <span>→</span></button></div><div className="desktop-section-row">{sectionPosts.map(post => <article className="desktop-post-card" key={`${section.title}-${post.id}`}><div className="desktop-post-image" style={{ aspectRatio: post.ratio }}><button className="desktop-post-open" aria-label={`View ${post.title}`} onClick={() => setDetail(post)}><img src={post.image} alt={post.title}/></button><button className={`post-like ${liked.includes(post.id) ? 'is-liked' : ''}`} aria-label="Like post" onClick={() => toggleLike(post.id)}><Icon name="heart" size={18}/></button><button className={`post-save ${saved.includes(post.id) ? 'is-saved' : ''}`} aria-label="Save post" onClick={() => toggleSave(post.id)}><Icon name="bookmark" size={16}/></button></div><button className="post-copy" onClick={() => setDetail(post)}><span className="post-title">{post.title}</span><span className="post-vendor">{post.vendor}</span><span className="post-price">{post.price}</span></button></article>)}</div></section> : null; })}
+    </section>}
 
     {page === 'search' && <section className="search-panel"><div className="search-field"><Icon name="search" size={21}/><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Search braids, nails, stylists..."/><button onClick={() => setQuery('')} aria-label="Clear search">×</button></div><p>Try “knotless braids”, “nails” or a business name.</p></section>}
 
@@ -128,7 +147,7 @@ export default function Home() {
 
     {page === 'profile' && <section className="profile-panel"><div className="profile-avatar">B</div><h1>Your profile</h1><p>Your saved beauty ideas and services</p><div className="profile-stats"><span><b>{saved.length}</b> saved</span><span><b>{liked.length}</b> liked</span></div><button className="profile-edit" onClick={() => setShowCreate(true)}>Share your work</button><h2>Saved ideas</h2></section>}
 
-    {page !== 'messages' && <section className="feed-wrap">
+    {page !== 'messages' && <section className={`feed-wrap ${page === 'discover' ? 'mobile-discovery-only' : ''}`}>
       {page === 'discover' && <div className="feed-heading"><div><p className="eyebrow">Your next look starts here</p><h1>{category === 'All' ? 'Beauty, made discoverable.' : `${category} to love`}</h1></div><span>{visiblePosts.length} ideas</span></div>}
       {page === 'search' && <div className="feed-heading search-results-heading"><div><p className="eyebrow">Blook discovery</p><h1>{query ? `Results for “${query}”` : 'Explore beauty ideas'}</h1></div><span>{visiblePosts.length} results</span></div>}
       {page === 'profile' && <div className="feed-heading saved-heading"><div><p className="eyebrow">Your collection</p><h1>Saved ideas</h1></div><span>{visiblePosts.length} saved</span></div>}

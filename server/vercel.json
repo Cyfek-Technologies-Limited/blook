@@ -1,0 +1,3 @@
+{
+  "crons": [{ "path": "/api/maintenance/expire-holds", "schedule": "*/5 * * * *" }]
+}

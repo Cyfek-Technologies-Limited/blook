@@ -1,0 +1,624 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  VENDOR
+  ADMIN
+}
+
+enum BusinessType {
+  INDEPENDENT_STYLIST
+  SALON
+  BARBERSHOP
+  NAIL_STUDIO
+  LASH_STUDIO
+  MAKEUP_STUDIO
+  BROW_STUDIO
+  OTHER
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PostStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  REMOVED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  REJECTED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  INITIALIZED
+  SUCCESSFUL
+  FAILED
+  REFUNDED
+}
+
+enum PaymentType {
+  DEPOSIT
+  BALANCE
+  FULL_PAYMENT
+  REFUND
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+}
+
+enum NotificationType {
+  BOOKING
+  PAYMENT
+  REVIEW
+  FOLLOW
+  LIKE
+  COMMENT
+  MESSAGE
+  SYSTEM
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id                       String                    @id @default(cuid())
+  name                     String
+  username                 String                    @unique
+  email                    String                    @unique
+  emailVerified            Boolean                   @default(false)
+  image                    String?
+  phoneNumber              String?
+  bio                      String?
+  role                     UserRole                  @default(CUSTOMER)
+  isVerified               Boolean                   @default(false)
+  isActive                 Boolean                   @default(true)
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  accounts                 Account[]
+  sessions                 Session[]
+  vendor                   Vendor?
+  staff                    VendorStaff?
+  likes                    PostLike[]
+  comments                 Comment[]
+  savedPosts               SavedPost[]
+  follows                  Follow[]
+  bookings                 Booking[]
+  payments                 Payment[]
+  bookingHolds             BookingHold[]
+  reviews                  Review[]
+  sentMessages             Message[]
+  conversationParticipants ConversationParticipant[]
+  notifications            Notification[]
+  reports                  Report[]
+
+  @@index([createdAt])
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?  @db.Text
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String   @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+}
+
+model Vendor {
+  id                 String                  @id @default(cuid())
+  userId             String                  @unique
+  businessName       String
+  slug               String                  @unique
+  description        String?                 @db.Text
+  profileImage       String?
+  coverImage         String?
+  businessEmail      String?
+  businessPhone      String?
+  businessType       BusinessType            @default(INDEPENDENT_STYLIST)
+  timezone           String                  @default("Africa/Lagos")
+  verificationStatus VerificationStatus      @default(PENDING)
+  averageRating      Float                   @default(0)
+  totalReviews       Int                     @default(0)
+  totalBookings      Int                     @default(0)
+  isActive           Boolean                 @default(true)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  locations          VendorLocation[]
+  staff              VendorStaff[]
+  services           Service[]
+  posts              Post[]
+  follows            Follow[]
+  bookings           Booking[]
+  payments           Payment[]
+  holds              BookingHold[]
+  reviews            Review[]
+  hours              BusinessHour[]
+  exceptions         AvailabilityException[]
+
+  @@index([businessName])
+  @@index([verificationStatus, isActive])
+  @@index([averageRating])
+}
+
+model VendorLocation {
+  id        String        @id @default(cuid())
+  vendorId  String
+  name      String
+  address   String
+  city      String
+  state     String
+  country   String        @default("Nigeria")
+  latitude  Decimal?      @db.Decimal(9, 6)
+  longitude Decimal?      @db.Decimal(9, 6)
+  isPrimary Boolean       @default(false)
+  isActive  Boolean       @default(true)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  vendor    Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  posts     Post[]
+  bookings  Booking[]
+  holds     BookingHold[]
+
+  @@index([city, state])
+  @@index([vendorId, isActive])
+}
+
+model VendorStaff {
+  id          String        @id @default(cuid())
+  vendorId    String
+  userId      String?       @unique
+  name        String
+  email       String?
+  phoneNumber String?
+  role        String        @default("PROFESSIONAL")
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  vendor      Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bookings    Booking[]
+  holds       BookingHold[]
+  hours       StaffHour[]
+
+  @@index([vendorId, isActive])
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String
+  slug        String     @unique
+  description String?    @db.Text
+  image       String?
+  parentId    String?
+  isActive    Boolean    @default(true)
+  sortOrder   Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[] @relation("CategoryTree")
+  services    Service[]
+  posts       Post[]
+
+  @@index([parentId, isActive, sortOrder])
+}
+
+model Service {
+  id                     String        @id @default(cuid())
+  vendorId               String
+  categoryId             String
+  name                   String
+  description            String?       @db.Text
+  price                  Int
+  currency               String        @default("NGN")
+  durationMinutes        Int
+  preparationTimeMinutes Int           @default(0)
+  cleanupTimeMinutes     Int           @default(0)
+  depositPercentage      Int           @default(10)
+  image                  String?
+  isActive               Boolean       @default(true)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  vendor                 Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  category               Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  posts                  Post[]
+  bookings               Booking[]
+  holds                  BookingHold[]
+
+  @@index([vendorId, isActive])
+  @@index([categoryId, price])
+}
+
+model Post {
+  id         String          @id @default(cuid())
+  vendorId   String
+  serviceId  String?
+  categoryId String
+  locationId String?
+  caption    String?         @db.Text
+  status     PostStatus      @default(DRAFT)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  vendor     Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  service    Service?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  category   Category        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  location   VendorLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  media      PostMedia[]
+  likes      PostLike[]
+  comments   Comment[]
+  saves      SavedPost[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([vendorId, status, createdAt(sort: Desc)])
+  @@index([categoryId, status])
+}
+
+model PostMedia {
+  id           String    @id @default(cuid())
+  postId       String
+  mediaUrl     String
+  thumbnailUrl String?
+  mediaType    MediaType @default(IMAGE)
+  displayOrder Int       @default(0)
+  width        Int?
+  height       Int?
+  createdAt    DateTime  @default(now())
+  post         Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, displayOrder])
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Comment {
+  id        String    @id @default(cuid())
+  postId    String
+  userId    String
+  parentId  String?
+  content   String    @db.VarChar(2000)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  post      Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[] @relation("CommentReplies")
+
+  @@index([postId, createdAt])
+  @@index([parentId, createdAt])
+}
+
+model SavedPost {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Follow {
+  id        String   @id @default(cuid())
+  userId    String
+  vendorId  String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, vendorId])
+  @@index([vendorId, createdAt(sort: Desc)])
+}
+
+model Booking {
+  id                 String          @id @default(cuid())
+  customerId         String
+  vendorId           String
+  serviceId          String
+  locationId         String?
+  staffId            String?
+  status             BookingStatus   @default(PENDING_PAYMENT)
+  startAt            DateTime
+  endAt              DateTime
+  timezone           String          @default("Africa/Lagos")
+  price              Int
+  depositAmount      Int
+  balanceAmount      Int
+  currency           String          @default("NGN")
+  customerNote       String?         @db.Text
+  cancellationReason String?         @db.Text
+  cancelledAt        DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  customer           User            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vendor             Vendor          @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  service            Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  location           VendorLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  staff              VendorStaff?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  payments           Payment[]
+  review             Review?
+
+  @@index([customerId, createdAt(sort: Desc)])
+  @@index([vendorId, startAt])
+  @@index([staffId, startAt])
+  @@index([status, startAt])
+}
+
+model BookingHold {
+  id         String          @id @default(cuid())
+  token      String          @unique @default(cuid())
+  userId     String
+  vendorId   String
+  serviceId  String
+  staffId    String?
+  locationId String?
+  startAt    DateTime
+  endAt      DateTime
+  expiresAt  DateTime
+  createdAt  DateTime        @default(now())
+  vendor     Vendor          @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  service    Service         @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  location   VendorLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  staff      VendorStaff?    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, staffId, startAt, endAt])
+  @@index([expiresAt])
+}
+
+model BusinessHour {
+  id        String  @id @default(cuid())
+  vendorId  String
+  dayOfWeek Int
+  openTime  String
+  closeTime String
+  isClosed  Boolean @default(false)
+  vendor    Vendor  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, dayOfWeek])
+}
+
+model StaffHour {
+  id        String      @id @default(cuid())
+  staffId   String
+  dayOfWeek Int
+  openTime  String
+  closeTime String
+  isClosed  Boolean     @default(false)
+  staff     VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, dayOfWeek])
+}
+
+model AvailabilityException {
+  id        String   @id @default(cuid())
+  vendorId  String
+  date      DateTime @db.Date
+  openTime  String?
+  closeTime String?
+  isClosed  Boolean  @default(true)
+  reason    String?
+  vendor    Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, date])
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  bookingId         String
+  originalPaymentId String?
+  customerId        String
+  vendorId          String
+  type              PaymentType   @default(DEPOSIT)
+  status            PaymentStatus @default(INITIALIZED)
+  amount            Int
+  platformFee       Int           @default(0)
+  vendorEarnings    Int           @default(0)
+  transactionFee    Int           @default(0)
+  refundDeductions  Int           @default(0)
+  currency          String        @default("NGN")
+  provider          String        @default("PAYSTACK")
+  reference         String        @unique
+  providerId        String?
+  checkoutUrl       String?
+  metadata          Json?
+  paidAt            DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  booking           Booking       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  originalPayment   Payment?      @relation("PaymentRefunds", fields: [originalPaymentId], references: [id], onDelete: Restrict)
+  refunds           Payment[]     @relation("PaymentRefunds")
+  customer          User          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  vendor            Vendor        @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, createdAt])
+  @@index([status, createdAt])
+}
+
+model Review {
+  id         String       @id @default(cuid())
+  bookingId  String       @unique
+  customerId String
+  vendorId   String
+  rating     Int
+  comment    String?      @db.Text
+  status     ReviewStatus @default(PUBLISHED)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  booking    Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer   User         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  vendor     Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, status, createdAt(sort: Desc)])
+}
+
+model Conversation {
+  id           String                    @id @default(cuid())
+  createdAt    DateTime                  @default(now())
+  updatedAt    DateTime                  @updatedAt
+  participants ConversationParticipant[]
+  messages     Message[]
+}
+
+model ConversationParticipant {
+  conversationId String
+  userId         String
+  joinedAt       DateTime     @default(now())
+  lastReadAt     DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId, joinedAt(sort: Desc)])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  senderId       String
+  type           MessageType  @default(TEXT)
+  content        String       @db.Text
+  attachmentUrl  String?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt(sort: Desc)])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String           @db.Text
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  reporterId String
+  targetType String
+  targetId   String
+  reason     String
+  details    String?      @db.Text
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  reporter   User         @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model RateLimit {
+  key         String
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String
+  eventId     String    @unique
+  event       String
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([provider, receivedAt])
+}
+
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}

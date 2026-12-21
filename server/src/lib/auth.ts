@@ -1,0 +1,29 @@
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { prisma } from "./prisma";
+import { env } from "./env";
+
+if (!env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set (at least 32 characters)");
+export const auth = betterAuth({
+  appName: "Blook",
+  baseURL: env.BETTER_AUTH_URL,
+  secret: env.BETTER_AUTH_SECRET,
+  database: prismaAdapter(prisma, { provider: "postgresql" }),
+  trustedOrigins: [env.FRONTEND_URL, ...env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean)],
+  emailAndPassword: { enabled: true, requireEmailVerification: true, sendResetPassword: async ({ user, url }) => sendAuthEmail(user.email, "Reset your Blook password", url) },
+  emailVerification: { sendOnSignUp: true, autoSignInAfterVerification: true, sendVerificationEmail: async ({ user, url }) => sendAuthEmail(user.email, "Verify your Blook email", url) },
+  socialProviders: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {},
+  user: { additionalFields: { username: { type: "string", required: true, input: true }, role: { type: "string", required: false, defaultValue: "CUSTOMER", input: false }, phoneNumber: { type: "string", required: false, input: true }, bio: { type: "string", required: false, input: true } } },
+  advanced: { useSecureCookies: env.NODE_ENV === "production", crossSubDomainCookies: { enabled: env.NODE_ENV === "production", domain: new URL(env.BETTER_AUTH_URL).hostname.split(".").slice(-2).join(".") } },
+});
+
+async function sendAuthEmail(to: string, subject: string, url: string) {
+  if (!env.RESEND_API_KEY) {
+    if (env.NODE_ENV === "production") throw new Error("RESEND_API_KEY is required for production email verification and password reset");
+    console.info(`${subject}: ${url}`);
+    return;
+  }
+  const safeUrl = url.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: env.AUTH_EMAIL_FROM, to, subject, html: `<p>${subject}</p><p><a href="${safeUrl}">Continue to Blook</a></p>` }) });
+  if (!response.ok) throw new Error(`Email delivery failed (${response.status})`);
+}

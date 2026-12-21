@@ -1,0 +1,15 @@
+import { z } from "zod";
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DATABASE_URL: z.string().url().optional(), DIRECT_URL: z.string().url().optional(),
+  BETTER_AUTH_SECRET: z.string().min(32).optional(), BETTER_AUTH_URL: z.string().url().default("http://localhost:3001"),
+  FRONTEND_URL: z.string().url().default("http://localhost:3000"), CORS_ORIGINS: z.string().default("http://localhost:3000"),
+  PAYSTACK_SECRET_KEY: z.string().optional(), PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
+  CLOUDINARY_CLOUD_NAME: z.string().optional(), CLOUDINARY_API_KEY: z.string().optional(), CLOUDINARY_API_SECRET: z.string().optional(),
+  CLOUDFLARE_R2_ACCOUNT_ID: z.string().optional(), CLOUDFLARE_R2_ACCESS_KEY_ID: z.string().optional(), CLOUDFLARE_R2_SECRET_ACCESS_KEY: z.string().optional(), CLOUDFLARE_R2_BUCKET_NAME: z.string().optional(), CLOUDFLARE_R2_PUBLIC_URL: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(), GOOGLE_CLIENT_SECRET: z.string().optional(), CRON_SECRET: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(), AUTH_EMAIL_FROM: z.string().min(3).default("Blook <onboarding@resend.dev>"),
+});
+export const env = schema.parse(process.env);
+export const allowedOrigins = env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean);
