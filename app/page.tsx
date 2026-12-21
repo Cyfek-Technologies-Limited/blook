@@ -1,106 +1,167 @@
 'use client';
 
-import { useState } from 'react';
+import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
 
-type IconName = 'home' | 'boards' | 'create' | 'bell' | 'messages' | 'settings' | 'camera' | 'mic' | 'chevron' | 'search';
+type Post = {
+  id: string;
+  category: string;
+  title: string;
+  vendor: string;
+  service: string;
+  location: string;
+  price: string;
+  image: string;
+  ratio: string;
+  description: string;
+  likes: number;
+  comments: number;
+};
 
-function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
-  const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
-  const paths: Record<IconName, React.ReactNode> = {
-    home: <><path d="M3.5 10.5 12 3l8.5 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 19.5z" fill="currentColor"/><path d="M9.5 13.5h5" stroke="white" strokeWidth="1.5"/></>,
-    boards: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M10 3v18"/></>,
-    create: <><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 7v10M7 12h10"/></>,
-    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></>,
-    messages: <><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/><path d="M8 12h.01M12 12h.01M16 12h.01" strokeWidth="2.4"/></>,
-    settings: <><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.5 2.6-1.7-.6a8 8 0 0 1-1.7 1L15.7 21h-3.4l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.6-1.5-2.6 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.2 1.5-2.5 1.7.6a8 8 0 0 1 1.7-1L12.3 3h3.4l.3 1.8a8 8 0 0 1 1.7 1l1.7-.6 1.5 2.5-1.4 1.2a7 7 0 0 1-.1 2.1Z" transform="translate(-1.5 0)"/></>,
-    camera: <><path d="M14 4h-4L8 6H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="12" r="3.5"/></>,
-    mic: <><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-4 0h8"/></>,
-    chevron: <path d="m6 9 6 6 6-6"/>,
-    search: <><circle cx="10.8" cy="10.8" r="7.3"/><path d="m16.3 16.3 4.2 4.2"/></>,
-  };
-  return <svg {...common}>{paths[name]}</svg>;
-}
+const categories = ['All', 'Braids', 'Wigs', 'Natural Hair', 'Haircuts', 'Nails', 'Lashes', 'Makeup', 'Locs', 'Treatments'];
 
-const columns = [
-  [{ src: 'nails.png', alt: 'Glossy almond nails with delicate gold details', cls: 'pin-nails' }, { src: 'lower-left.png', alt: 'Saved style inspiration', cls: 'pin-lower' }, { src: 'horse.png', alt: 'Riding a horse into a sunset', cls: 'pin-horse' }, { src: 'flowers-lower.png', alt: 'Flowers against a blue sky', cls: 'pin-flowers-lower' }],
-  [{ src: 'quote.png', alt: 'Focus on yourself. People come and go.', cls: 'pin-quote' }, { src: 'living-room.png', alt: 'A warm and welcoming living room', cls: 'pin-room' }, { src: 'perfume.png', alt: 'A collection of perfume bottles and jewelry', cls: 'pin-perfume pin-offset-47' }, { src: 'healthy-study.png', alt: 'Healthy food and a study routine', cls: 'pin-healthy' }],
-  [{ src: 'outfit.png', alt: 'Navy and white outfit and accessories collage', cls: 'pin-outfit' }, { src: 'lower-outfit.png', alt: 'Fashion details', cls: 'pin-short' }, { src: 'tulips-strip.png', alt: 'Pink tulip illustration', cls: 'pin-tulips pin-offset-4' }, { src: 'matcha.png', alt: 'Two iced matcha drinks', cls: 'pin-matcha' }, { src: 'eiffel.png', alt: 'A view of the Eiffel Tower', cls: 'pin-eiffel' }],
-  [{ src: 'polkadots.png', alt: 'Black polka dots on a pale pink background', cls: 'pin-polka' }, { src: 'beach.png', alt: 'Palm trees beside a tropical beach', cls: 'pin-beach' }, { src: 'hibiscus.png', alt: 'A large pink hibiscus flower', cls: 'pin-hibiscus' }, { src: 'manicure.png', alt: 'A fresh pink manicure', cls: 'pin-manicure' }],
-  [{ src: 'cat.png', alt: 'A cat wearing headphones at a computer', cls: 'pin-cat' }, { src: 'car.png', alt: 'A silver sports car', cls: 'pin-car' }, { src: 'jeans.png', alt: 'Embroidered blue flared jeans', cls: 'pin-jeans pin-offset-55' }, { src: 'puppy.png', alt: 'A small dog relaxing on a bed', cls: 'pin-puppy' }],
+const startingPosts: Post[] = [
+  { id: 'braids-1', category: 'Braids', title: 'Boho Knotless Braids', vendor: 'Amara Braids Studio', service: 'Medium boho knotless braids', location: 'Lekki, Lagos', price: '₦85,000', image: '/reference/braids-clean.jpg', ratio: '0.69', description: 'Lightweight knotless braids with soft boho curls, finished to frame your face.', likes: 284, comments: 18 },
+  { id: 'nails-1', category: 'Nails', title: 'Glossy Almond French Tips', vendor: 'Nail Art by Dara', service: 'Gel extensions and nail art', location: 'Yaba, Lagos', price: '₦28,000', image: '/reference/nails.png', ratio: '0.7', description: 'A clean almond shape with a glossy, delicate French finish.', likes: 192, comments: 12 },
+  { id: 'natural-1', category: 'Natural Hair', title: 'Natural Locs Updo', vendor: 'Curl Culture Lagos', service: 'Natural loc care and styling', location: 'Surulere, Lagos', price: '₦32,000', image: '/reference/locs-model.jpg', ratio: '0.74', description: 'A gentle loc refresh finished in a soft, expressive updo.', likes: 346, comments: 24 },
+  { id: 'makeup-1', category: 'Makeup', title: 'Soft Glam for Every Day', vendor: 'Zara Beauty Room', service: 'Soft glam makeup', location: 'Victoria Island, Lagos', price: '₦45,000', image: '/reference/makeup-red.jpg', ratio: '0.9', description: 'A warm, polished soft glam look with a skin-first finish.', likes: 428, comments: 31 },
+  { id: 'braids-2', category: 'Braids', title: 'Braided Lookbook', vendor: 'Tori Styles', service: 'Knotless braids', location: 'Ikeja, Lagos', price: '₦70,000', image: '/reference/braids-clean.jpg', ratio: '0.78', description: 'A neat protective style with a natural, lightweight feel.', likes: 153, comments: 9 },
+  { id: 'lashes-1', category: 'Lashes', title: 'Soft Wispy Lash Set', vendor: 'Lash Loft by Mimi', service: 'Hybrid wispy lash extensions', location: 'Lekki Phase 1, Lagos', price: '₦26,000', image: '/reference/makeup-red.jpg', ratio: '0.84', description: 'Soft volume and airy texture, mapped to complement your eyes.', likes: 216, comments: 15 },
+  { id: 'treatment-1', category: 'Treatments', title: 'Restorative Scalp Care', vendor: 'The Hair Clinic', service: 'Scalp detox and steam treatment', location: 'Ikoyi, Lagos', price: '₦38,000', image: '/reference/locs-model.jpg', ratio: '0.77', description: 'A relaxing scalp reset with a deep cleanse and nourishing steam treatment.', likes: 118, comments: 7 },
+  { id: 'nails-2', category: 'Nails', title: 'Blush Chrome Nails', vendor: 'Nail Art by Dara', service: 'Builder gel and chrome finish', location: 'Yaba, Lagos', price: '₦24,000', image: '/reference/nails-mint.jpg', ratio: '0.72', description: 'Soft blush tones with a subtle reflective finish.', likes: 309, comments: 22 },
+  { id: 'haircut-1', category: 'Haircuts', title: 'Clean Low Taper', vendor: 'Fresh Line Barbers', service: 'Low taper and beard line-up', location: 'Ogudu, Lagos', price: '₦18,000', image: '/reference/locs-model.jpg', ratio: '0.72', description: 'A crisp low taper finished with a clean natural hairline.', likes: 87, comments: 5 },
+  { id: 'wigs-1', category: 'Wigs', title: 'Silky Straight Install', vendor: 'Moyo Wig Studio', service: 'Frontal install and styling', location: 'Lekki, Lagos', price: '₦65,000', image: '/reference/braids-clean.jpg', ratio: '0.84', description: 'A smooth, natural-looking install with a soft side part.', likes: 266, comments: 19 },
+  { id: 'locs-1', category: 'Locs', title: 'Fresh Retwist and Style', vendor: 'Loc’d by Nneka', service: 'Loc retwist and two-strand style', location: 'Maryland, Lagos', price: '₦35,000', image: '/reference/locs-model.jpg', ratio: '0.63', description: 'A tidy retwist and simple protective finish for healthy locs.', likes: 174, comments: 11 },
+  { id: 'makeup-2', category: 'Makeup', title: 'Bridal Glow Preview', vendor: 'Zara Beauty Room', service: 'Bridal makeup trial', location: 'Victoria Island, Lagos', price: '₦55,000', image: '/reference/makeup-red.jpg', ratio: '0.7', description: 'A radiant bridal preview tailored to your skin tone and occasion.', likes: 392, comments: 28 },
+  { id: 'makeup-3', category: 'Makeup', title: 'Blue Velvet Lip Look', vendor: 'Ife Beauty Studio', service: 'Editorial makeup', location: 'Lekki, Lagos', price: '₦40,000', image: '/reference/blue-lip.jpg', ratio: '0.78', description: 'A bold, precise lip look for a statement beauty finish.', likes: 241, comments: 17 },
 ];
 
+const Icon = ({ name, size = 22 }: { name: 'plus' | 'chat' | 'home' | 'search' | 'profile' | 'heart' | 'bookmark' | 'close' | 'pin' | 'send'; size?: number }) => {
+  const base = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const };
+  const paths = {
+    plus: <path d="M12 5v14M5 12h14"/>,
+    chat: <><path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.6L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01" strokeWidth="2.5"/></>,
+    home: <><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/></>,
+    search: <><circle cx="10.8" cy="10.8" r="7.3"/><path d="m16.2 16.2 4.3 4.3"/></>,
+    profile: <><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></>,
+    heart: <path d="M20.8 8.9c0 5.1-8.8 10-8.8 10s-8.8-4.9-8.8-10A4.7 4.7 0 0 1 12 6.1a4.7 4.7 0 0 1 8.8 2.8Z"/>,
+    bookmark: <path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4z"/>,
+    close: <path d="m6 6 12 12M18 6 6 18"/>,
+    pin: <><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
+    send: <><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></>,
+  };
+  return <svg {...base}>{paths[name]}</svg>;
+};
+
 export default function Home() {
+  const [posts, setPosts] = useState(startingPosts);
+  const [category, setCategory] = useState('All');
+  const [page, setPage] = useState<'discover' | 'search' | 'profile' | 'messages'>('discover');
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState('Home');
+  const [detail, setDetail] = useState<Post | null>(null);
+  const [vendorProfile, setVendorProfile] = useState<Post | null>(null);
+  const [liked, setLiked] = useState<string[]>([]);
+  const [saved, setSaved] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
-  const [selectedProduct, setSelectedProduct] = useState<{ title: string; price: string; image: string } | null>(null);
-  const nav = [
-    { label: 'Home', icon: 'home' as const }, { label: 'Your boards', icon: 'boards' as const },
-    { label: 'Create', icon: 'create' as const }, { label: 'Notifications', icon: 'bell' as const },
-    { label: 'Messages', icon: 'messages' as const },
-  ];
+  const [showCreate, setShowCreate] = useState(false);
+  const [showBooking, setShowBooking] = useState(false);
+  const [extraPage, setExtraPage] = useState(0);
+  const [newTitle, setNewTitle] = useState('');
+  const [newCategory, setNewCategory] = useState('Braids');
+  const [newPrice, setNewPrice] = useState('');
+  const [newImage, setNewImage] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  return <main className="min-h-screen bg-white text-[#111]">
-    <aside className="desktop-view fixed inset-y-0 left-0 z-20 flex w-[72px] flex-col items-center border-r border-[#dcdcdc] bg-white max-sm:w-[58px]" aria-label="Main navigation">
-      <button className="mt-[26px] flex h-9 w-9 items-center justify-center rounded-full text-[#e60023]" aria-label="Pinterest"><span className="pinterest-mark">p</span></button>
-      <nav className="mt-[25px] flex flex-col items-center gap-[22px]">
-        {nav.map(item => <button key={item.label} title={item.label} aria-label={item.label} onClick={() => { setActive(item.label); setNotice(item.label === 'Home' ? '' : `${item.label} selected`); }} className={`flex h-[50px] w-[50px] items-center justify-center rounded-[15px] transition hover:bg-[#f0f0f0] ${active === item.label && item.label !== 'Home' ? 'bg-[#f0f0f0]' : ''}`}><Icon name={item.icon} size={24}/></button>)}
-      </nav>
-      <button title="Settings" aria-label="Settings" onClick={() => setNotice('Settings selected')} className="mb-[10px] mt-auto flex h-[50px] w-[50px] items-center justify-center rounded-[15px] hover:bg-[#f0f0f0]"><Icon name="settings" size={24}/></button>
-    </aside>
+  const visiblePosts = useMemo(() => {
+    let result = posts;
+    if (category !== 'All') result = result.filter(post => post.category === category);
+    if (query.trim()) {
+      const term = query.toLowerCase();
+      result = result.filter(post => `${post.title} ${post.vendor} ${post.service} ${post.category} ${post.location}`.toLowerCase().includes(term));
+    }
+    if (page === 'profile') result = result.filter(post => saved.includes(post.id));
+    return result;
+  }, [posts, category, query, page, saved]);
 
-    <section className="desktop-view ml-[72px] min-h-screen px-4 pt-4 max-sm:ml-[58px] max-sm:px-3">
-      <header className="sticky top-4 z-10 flex h-12 items-center gap-4 bg-white">
-        <form className="flex h-12 min-w-0 flex-1 items-center gap-3 rounded-[13px] bg-[#e9e9e4] px-4" onSubmit={e => { e.preventDefault(); setNotice(query.trim() ? `Search results for “${query.trim()}”` : 'Enter a search to find ideas'); }}>
-          <Icon name="search" size={19}/>
-          <input aria-label="Search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search" className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-[#555]" />
-          <button type="button" aria-label="Search with an image" onClick={() => setNotice('Visual search selected')} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-[#deded9]"><Icon name="camera" size={25}/></button>
-          <button type="button" aria-label="Search with your voice" onClick={() => setNotice('Voice search selected')} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-[#deded9]"><Icon name="mic" size={23}/></button>
-        </form>
-        <button aria-label="Profile: C" onClick={() => setNotice('Profile menu')} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#dce4ff] text-[13px] font-medium text-[#1f2937]">C</button>
-        <button aria-label="Open profile menu" onClick={() => setNotice('Profile menu')} className="flex h-8 w-5 shrink-0 items-center justify-center text-[#5f5f5f]"><Icon name="chevron" size={17}/></button>
-      </header>
+  const toggleLike = (id: string) => setLiked(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
+  const toggleSave = (id: string) => setSaved(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
 
-      <div className="sticky top-[87px] z-10 mt-[23px] h-[57px] bg-white px-4">
-        <button onClick={() => { setActive('Home'); setNotice(''); }} className="relative h-10 text-[16px] font-semibold">All<span className="absolute -bottom-[1px] left-0 h-[2px] w-full rounded bg-[#111]"/></button>
+  const onImage = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setNewImage(URL.createObjectURL(file));
+  };
+
+  const createPost = (event: FormEvent) => {
+    event.preventDefault();
+    if (!newTitle.trim()) return;
+    const created: Post = {
+      id: `local-${Date.now()}`, category: newCategory, title: newTitle.trim(), vendor: 'Your beauty business',
+      service: newTitle.trim(), location: 'Lagos', price: newPrice.trim() || 'Price on request',
+      image: newImage || '/reference/braids-clean.jpg', ratio: '0.78', description: `${newTitle.trim()} by Your beauty business.`, likes: 0, comments: 0,
+    };
+    setPosts(current => [created, ...current]);
+    setShowCreate(false); setPage('discover'); setCategory('All'); setNotice('Your post has been added to the feed.');
+    setNewTitle(''); setNewPrice(''); setNewImage('');
+  };
+
+  const loadMore = () => {
+    const additions = startingPosts.slice((extraPage % 2) * 6, (extraPage % 2) * 6 + 6).map((post, index) => ({ ...post, id: `${post.id}-more-${extraPage}`, likes: post.likes + (index + 1) * (extraPage + 1) }));
+    setPosts(current => [...current, ...additions]);
+    setExtraPage(current => current + 1);
+  };
+
+  return <main className="blook-app">
+    <header className="site-header">
+      <button className="brand-button" aria-label="Blook home" onClick={() => { setPage('discover'); setCategory('All'); setQuery(''); }}><img className="blook-logo" src="/blook.png" alt="Blook"/></button>
+      <div className="desktop-search"><Icon name="search" size={20}/><input value={query} onChange={event => { setQuery(event.target.value); setPage('search'); }} placeholder="Search styles, services, or pros" aria-label="Search styles, services, or professionals"/><button aria-label="Clear search" onClick={() => setQuery('')}>{query ? '×' : ''}</button></div>
+      <div className="header-actions">
+        <button className="create-post-button" aria-label="Create a post" onClick={() => setShowCreate(true)}><Icon name="plus" size={25}/><span>Create</span></button>
+        <button className="icon-action message-action" aria-label="Messages" onClick={() => setPage('messages')}><Icon name="chat" size={24}/></button>
       </div>
-      <div className="feed-grid" aria-label="Ideas feed">
-        {columns.map((column, index) => <div className={`feed-column feed-column-${index + 1}`} key={index}>{column.map(pin => <article className={`pin ${pin.cls}`} key={pin.src}><img src={`/reference/${pin.src}`} alt={pin.alt}/></article>)}</div>)}
-      </div>
-      {notice && <div role="status" className="fixed bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[#222] px-5 py-3 text-sm font-medium text-white shadow-lg">{notice}</div>}
-    </section>
+    </header>
 
-    <section className="mobile-view" aria-label="Pinterest mobile feed">
-      <header className="mobile-brandbar">
-        <div className="mobile-wordmark"><span className="mobile-p-mark">p</span><span>Blup</span></div>
-        <button aria-label="Create a pin" onClick={() => setNotice('Create a Pin')} className="mobile-header-action plus-icon">+</button>
-        <button aria-label="Messages" onClick={() => setNotice('Messages')} className="mobile-header-action mobile-message"><Icon name="messages" size={28}/><i/></button>
-      </header>
-      <nav className="mobile-topics" aria-label="Topics">
-        {['All', "Women’s suit", 'Outfits', 'Hair', 'Hacks'].map((topic, index) => <button key={topic} onClick={() => setNotice(`${topic} selected`)} className={index === 0 ? 'selected' : ''}>{topic}</button>)}
-      </nav>
-      <div className="mobile-feed">
-        <div className="mobile-feed-columns">
-          <div className="mobile-feed-column">
-            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Full Loop Braids', price: '₦85,000', image: '/reference/m-braids.jpg' })}><img className="mobile-braids" src="/reference/m-braids.jpg" alt="Braided hairstyle lookbook"/><span className="mobile-product-details"><span className="mobile-product-title">Full Loop Braids <b>•••</b></span><span className="mobile-product-price">₦85,000</span></span></button>
-            <button type="button" className="mobile-product mobile-story" onClick={() => setSelectedProduct({ title: 'Homeboy Gave Her Options', price: '₦4,500', image: '/reference/m-story.jpg' })}><img src="/reference/m-story.jpg" alt="A funny text post with a street interview"/><span className="mobile-product-details"><span className="mobile-product-title">Homeboy Gave Her Options <b>•••</b></span><span className="mobile-product-price">₦4,500</span></span></button>
-            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Lushmas Sale', price: '₦12,500', image: '/reference/m-sale.jpg' })}><img className="mobile-sale" src="/reference/m-sale.jpg" alt="Lushmas sale pin"/><span className="mobile-product-details"><span className="mobile-product-title">Lushmas Sale <b>•••</b></span><span className="mobile-product-price">₦12,500</span></span></button>
-          </div>
-          <div className="mobile-feed-column">
-            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Blue Suit and Cape', price: '₦270,000', image: '/reference/m-blue-suit.jpg' })}><img className="mobile-blue-suit" src="/reference/m-blue-suit.jpg" alt="Blue suit and cape outfit"/><span className="mobile-product-details"><span className="mobile-product-title">Blue Suit and Cape <b>•••</b></span><span className="mobile-product-price">₦270,000</span></span></button>
-            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Indo-Western Muse', price: '₦48,000', image: '/reference/m-fashion-board.jpg' })}><img className="mobile-fashion-board" src="/reference/m-fashion-board.jpg" alt="Indo-Western fashion mood board"/><span className="mobile-product-details"><span className="mobile-product-title">Indo-Western Muse <b>•••</b></span><span className="mobile-product-price">₦48,000</span></span></button>
-            <button type="button" className="mobile-product mobile-bottom-partial" onClick={() => setSelectedProduct({ title: 'Beauty Inspiration', price: '₦8,500', image: '/reference/m-next-right.jpg' })}><img src="/reference/m-next-right.jpg" alt="Another idea in the feed"/><span className="mobile-product-details"><span className="mobile-product-title">Beauty Inspiration</span><span className="mobile-product-price">₦8,500</span></span></button>
-          </div>
+    {page !== 'profile' && page !== 'messages' && <nav className="category-strip" aria-label="Beauty categories">{categories.map(item => <button key={item} onClick={() => { setCategory(item); setQuery(''); setPage('discover'); }} className={category === item && page === 'discover' ? 'selected' : ''}>{item}</button>)}</nav>}
+
+    {page === 'search' && <section className="search-panel"><div className="search-field"><Icon name="search" size={21}/><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Search braids, nails, stylists..."/><button onClick={() => setQuery('')} aria-label="Clear search">×</button></div><p>Try “knotless braids”, “nails” or a business name.</p></section>}
+
+    {page === 'messages' && <section className="empty-page"><div className="empty-icon"><Icon name="chat" size={30}/></div><h1>Your conversations</h1><p>Messages with beauty professionals will show up here.</p><button onClick={() => { setPage('discover'); setNotice('Choose a post and view the professional profile to start a conversation.'); }}>Explore professionals</button></section>}
+
+    {page === 'profile' && <section className="profile-panel"><div className="profile-avatar">B</div><h1>Your profile</h1><p>Your saved beauty ideas and services</p><div className="profile-stats"><span><b>{saved.length}</b> saved</span><span><b>{liked.length}</b> liked</span></div><button className="profile-edit" onClick={() => setShowCreate(true)}>Share your work</button><h2>Saved ideas</h2></section>}
+
+    {page !== 'messages' && <section className="feed-wrap">
+      {page === 'discover' && <div className="feed-heading"><div><p className="eyebrow">Your next look starts here</p><h1>{category === 'All' ? 'Beauty, made discoverable.' : `${category} to love`}</h1></div><span>{visiblePosts.length} ideas</span></div>}
+      {page === 'search' && <div className="feed-heading search-results-heading"><div><p className="eyebrow">Blook discovery</p><h1>{query ? `Results for “${query}”` : 'Explore beauty ideas'}</h1></div><span>{visiblePosts.length} results</span></div>}
+      {page === 'profile' && <div className="feed-heading saved-heading"><div><p className="eyebrow">Your collection</p><h1>Saved ideas</h1></div><span>{visiblePosts.length} saved</span></div>}
+      {visiblePosts.length ? <div className="masonry-feed">{visiblePosts.map(post => <article className="post-card" key={post.id}>
+        <div className="post-image-wrap" style={{ aspectRatio: post.ratio }}>
+          <button className="post-open" onClick={() => setDetail(post)} aria-label={`View ${post.title} by ${post.vendor}`}><img src={post.image} alt={`${post.title}, by ${post.vendor}`}/></button>
+          <button aria-label={liked.includes(post.id) ? 'Unlike post' : 'Like post'} className={`post-like ${liked.includes(post.id) ? 'is-liked' : ''}`} onClick={() => toggleLike(post.id)}><Icon name="heart" size={20}/></button>
+          <button aria-label={saved.includes(post.id) ? 'Remove saved post' : 'Save post'} className={`post-save ${saved.includes(post.id) ? 'is-saved' : ''}`} onClick={() => toggleSave(post.id)}><Icon name="bookmark" size={17}/><span>{saved.includes(post.id) ? 'Saved' : 'Save'}</span></button>
         </div>
-        <button className="update-feed" onClick={() => setNotice('Your feed is up to date')}><span>⚙</span> Update your feed</button>
+        <button className="post-copy" onClick={() => setDetail(post)}><span className="post-title">{post.title}</span><span className="post-vendor">{post.vendor}</span><span className="post-price">{post.price}</span></button>
+      </article>)}</div> : <div className="empty-state"><h2>{page === 'profile' ? 'No saved ideas yet' : 'No matching ideas yet'}</h2><p>{page === 'profile' ? 'Tap the bookmark on a post to keep it here.' : 'Try another service or search term.'}</p><button onClick={() => { setCategory('All'); setQuery(''); setPage('discover'); }}>Show all ideas</button></div>}
+      {page !== 'profile' && visiblePosts.length > 0 && <button className="load-more" onClick={loadMore}>Load more ideas</button>}
+    </section>}
+
+    <nav className="bottom-nav" aria-label="Main navigation">
+      <button className={page === 'discover' ? 'active' : ''} aria-label="Home and discover" onClick={() => { setPage('discover'); setQuery(''); setCategory('All'); }}><Icon name="home"/><span>Discover</span></button>
+      <button className={page === 'search' ? 'active' : ''} aria-label="Search" onClick={() => setPage('search')}><Icon name="search"/><span>Search</span></button>
+      <button className={page === 'profile' ? 'active' : ''} aria-label="Profile and saved ideas" onClick={() => setPage('profile')}><Icon name="profile"/><span>Profile</span></button>
+    </nav>
+
+    {detail && <div className="dialog-scrim" role="presentation" onClick={() => { setDetail(null); setShowBooking(false); }}><section className="post-dialog" role="dialog" aria-modal="true" aria-label={detail.title} onClick={event => event.stopPropagation()}>
+      <button className="dialog-close" aria-label="Close post" onClick={() => { setDetail(null); setShowBooking(false); }}><Icon name="close"/></button>
+      <img className="dialog-image" src={detail.image} alt={detail.title}/>
+      <div className="dialog-content"><div className="dialog-provider"><span className="vendor-avatar">{detail.vendor.slice(0,1)}</span><div><b>{detail.vendor}</b><span><Icon name="pin" size={14}/>{detail.location}</span></div></div>
+        <h2>{detail.title}</h2><p className="dialog-description">{detail.description}</p><div className="dialog-service"><span>{detail.service}</span><b>{detail.price}</b></div><div className="dialog-social"><button onClick={() => toggleLike(detail.id)}><Icon name="heart" size={18}/>{detail.likes + (liked.includes(detail.id) ? 1 : 0)} likes</button><span>{detail.comments} comments</span><button onClick={() => toggleSave(detail.id)}><Icon name="bookmark" size={17}/>{saved.includes(detail.id) ? 'Saved' : 'Save'}</button></div>
+        {showBooking ? <form className="booking-form" onSubmit={event => { event.preventDefault(); setShowBooking(false); setDetail(null); setNotice('Appointment request saved. The professional can confirm your time.'); }}><label>Choose a date<input required type="date"/></label><label>Preferred time<select defaultValue=""><option value="" disabled>Select a time</option><option>10:00 AM</option><option>12:00 PM</option><option>2:00 PM</option><option>4:00 PM</option></select></label><button className="book-button">Request appointment</button></form> : <div className="dialog-actions"><button className="outline-button" onClick={() => { setVendorProfile(detail); setDetail(null); }}>View Profile</button><button className="book-button" onClick={() => setShowBooking(true)}>Book Appointment</button></div>}
       </div>
-      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button aria-label="Home" className="mobile-bottom-button active" onClick={() => setNotice('Home')}><Icon name="home" size={25}/></button>
-        <button aria-label="Search" className="mobile-bottom-button" onClick={() => setNotice('Search')}><Icon name="search" size={29}/></button>
-        <button aria-label="Profile" className="mobile-bottom-button profile-dot" onClick={() => setNotice('Profile')}><span>F</span></button>
-      </nav>
-      {selectedProduct && <div className="mobile-product-modal" role="dialog" aria-modal="true" aria-label={selectedProduct.title} onClick={() => setSelectedProduct(null)}><div className="mobile-product-dialog" onClick={event => event.stopPropagation()}><button className="mobile-modal-close" aria-label="Close" onClick={() => setSelectedProduct(null)}>×</button><img src={selectedProduct.image} alt=""/><h2>{selectedProduct.title}</h2><p>{selectedProduct.price}</p><button className="mobile-save-button" onClick={() => { setSelectedProduct(null); setNotice('Saved to your ideas'); }}>Save idea</button></div></div>}
-      {notice && <div role="status" className="mobile-toast">{notice}</div>}
-    </section>
+    </section></div>}
+
+    {vendorProfile && <div className="dialog-scrim" role="presentation" onClick={() => setVendorProfile(null)}><section className="vendor-dialog" role="dialog" aria-modal="true" aria-label={`${vendorProfile.vendor} profile`} onClick={event => event.stopPropagation()}><button className="dialog-close" aria-label="Close profile" onClick={() => setVendorProfile(null)}><Icon name="close"/></button><div className="vendor-profile-head"><span className="vendor-avatar large">{vendorProfile.vendor.slice(0,1)}</span><p className="eyebrow">Beauty professional</p><h2>{vendorProfile.vendor}</h2><span className="vendor-location"><Icon name="pin" size={15}/>{vendorProfile.location}</span><p>Trusted local artist sharing thoughtful, detail-led beauty work.</p></div><div className="vendor-profile-service"><div><b>{vendorProfile.service}</b><span>{vendorProfile.title}</span></div><strong>{vendorProfile.price}</strong></div><div className="vendor-profile-actions"><button className="outline-button" onClick={() => { setVendorProfile(null); setPage('messages'); }}>Message</button><button className="book-button" onClick={() => { setDetail(vendorProfile); setVendorProfile(null); setShowBooking(true); }}>Book Appointment</button></div></section></div>}
+
+    {showCreate && <div className="dialog-scrim" role="presentation" onClick={() => setShowCreate(false)}><form className="create-dialog" role="dialog" aria-modal="true" aria-label="Create a post" onSubmit={createPost} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close create post" onClick={() => setShowCreate(false)}><Icon name="close"/></button><p className="eyebrow">Share your work</p><h2>Create a post</h2><label className="upload-preview">{newImage ? <img src={newImage} alt="Selected upload preview"/> : <><Icon name="plus" size={30}/><span>Add a photo of your work</span></>}<input ref={fileRef} type="file" accept="image/*" onChange={onImage}/></label><label>Style or service name<input required value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="e.g. Soft boho braids"/></label><div className="form-row"><label>Category<select value={newCategory} onChange={event => setNewCategory(event.target.value)}>{categories.slice(1).map(item => <option key={item}>{item}</option>)}</select></label><label>Price<input value={newPrice} onChange={event => setNewPrice(event.target.value)} placeholder="e.g. ₦45,000"/></label></div><button className="book-button create-submit">Publish post</button></form></div>}
+
+    {notice && <div className="app-toast" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
   </main>;
 }
