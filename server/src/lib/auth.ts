@@ -1,7 +1,8 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "./prisma";
-import { env } from "./env";
+import { allowedOrigins, env } from "./env";
 
 if (!env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set (at least 32 characters)");
 const emailVerificationEnabled = Boolean(env.RESEND_API_KEY);
@@ -10,7 +11,7 @@ export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: prismaAdapter(prisma, { provider: "postgresql" }),
-  trustedOrigins: [env.FRONTEND_URL, ...env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean)],
+  trustedOrigins: allowedOrigins,
   emailAndPassword: { enabled: true, requireEmailVerification: emailVerificationEnabled, sendResetPassword: async ({ user, url }) => sendAuthEmail(user.email, "Reset your Blook password", url) },
   emailVerification: { sendOnSignUp: emailVerificationEnabled, autoSignInAfterVerification: true, sendVerificationEmail: async ({ user, url }) => sendAuthEmail(user.email, "Verify your Blook email", url) },
   socialProviders: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {},
@@ -20,11 +21,14 @@ export const auth = betterAuth({
 
 async function sendAuthEmail(to: string, subject: string, url: string) {
   if (!env.RESEND_API_KEY) {
-    if (env.NODE_ENV === "production") throw new Error("RESEND_API_KEY is required for production email verification and password reset");
+    if (env.NODE_ENV === "production") throw new APIError("SERVICE_UNAVAILABLE", { message: "Email delivery is temporarily unavailable. Please try again later or continue with Google sign-in." });
     console.info(`${subject}: ${url}`);
     return;
   }
   const safeUrl = url.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: env.AUTH_EMAIL_FROM, to, subject, html: `<p>${subject}</p><p><a href="${safeUrl}">Continue to Blook</a></p>` }) });
-  if (!response.ok) throw new Error(`Email delivery failed (${response.status})`);
+  if (!response.ok) {
+    console.error(`Resend email delivery failed with status ${response.status}`);
+    throw new APIError("SERVICE_UNAVAILABLE", { message: "We couldn't send the verification email. Please try again later or contact support." });
+  }
 }

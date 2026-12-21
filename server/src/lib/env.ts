@@ -12,4 +12,9 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(), AUTH_EMAIL_FROM: z.string().min(3).default("Blook <onboarding@resend.dev>"),
 });
 export const env = schema.parse(process.env);
-export const allowedOrigins = env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean);
+export const allowedOrigins = [...new Set([
+  env.FRONTEND_URL,
+  ...env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean),
+  "https://blook-seven.vercel.app",
+  "http://localhost:3000",
+])];

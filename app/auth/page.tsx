@@ -13,13 +13,19 @@ async function authErrorMessage(response: Response, fallback: string) {
   const raw = await response.text().catch(() => '');
   let parsed: unknown;
   try { parsed = raw ? JSON.parse(raw) as unknown : null; } catch { parsed = raw; }
-  if (typeof parsed === 'string' && parsed.trim() && !/^\d+$/.test(parsed.trim())) return parsed.trim();
+  if (typeof parsed === 'string' && parsed.trim() && !/^\d+$/.test(parsed.trim())) {
+    if (response.status >= 500 && /^(internal server error|server error)$/i.test(parsed.trim())) return fallback;
+    return parsed.trim();
+  }
   if (parsed && typeof parsed === 'object') {
     const value = parsed as { message?: unknown; error?: { message?: unknown }; errors?: { message?: unknown }[] };
     const message = value.message ?? value.error?.message ?? value.errors?.[0]?.message;
-    if (typeof message === 'string' && message.trim()) return message;
+    if (typeof message === 'string' && message.trim()) {
+      if (response.status >= 500 && /^(internal server error|server error)$/i.test(message.trim())) return fallback;
+      return message;
+    }
   }
-  return `${fallback} (${response.status}${response.statusText ? `: ${response.statusText}` : ''}).`;
+  return response.status >= 500 ? fallback : `${fallback} (${response.status}${response.statusText ? `: ${response.statusText}` : ''}).`;
 }
 
 export default function AuthPage() {
@@ -53,7 +59,7 @@ export default function AuthPage() {
         ? { email, password, callbackURL: `${window.location.origin}${returnTo}` }
         : { name, username, email, password, callbackURL: `${window.location.origin}${returnTo}` };
       const response = await fetch(`/api/auth/${mode}/email`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!response.ok) throw new Error(await authErrorMessage(response, mode === 'sign-in' ? 'Sign-in failed' : 'Account creation failed. Use a unique username. If it still fails, the backend email verification service may need configuration'));
+      if (!response.ok) throw new Error(await authErrorMessage(response, mode === 'sign-in' ? 'We couldn’t sign you in. Check your email and password, then try again.' : 'We couldn’t create your account right now. Please try again later. If it keeps happening, contact support.'));
       if (mode === 'sign-up') {
         const sessionResponse = await fetch('/api/auth/get-session', { credentials: 'same-origin' });
         const sessionResult = await sessionResponse.json().catch(() => null) as { user?: unknown; session?: unknown } | null;
