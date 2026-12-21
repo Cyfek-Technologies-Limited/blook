@@ -1,6 +1,7 @@
 'use client';
 
-import { ChangeEvent, FormEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { apiRequest, ApiError, FeedPost, postSlug } from './lib/api';
 
 type Post = {
   id: string;
@@ -15,7 +16,39 @@ type Post = {
   description: string;
   likes: number;
   comments: number;
+  vendorId?: string;
+  serviceId?: string;
+  isLiked?: boolean;
+  isSaved?: boolean;
 };
+type Slot = { startAt: string; endAt: string; staffId: string | null };
+
+function fromApiPost(post: FeedPost): Post | null {
+  const media = post.media?.[0];
+  if (!media?.mediaUrl) return null;
+  const amount = post.service?.price;
+  const price = typeof amount === 'number'
+    ? new Intl.NumberFormat('en-NG', { style: 'currency', currency: post.service?.currency || 'NGN', maximumFractionDigits: 0 }).format(amount / 100)
+    : 'Price on request';
+  return {
+    id: post.id,
+    category: post.category?.name ?? 'Beauty',
+    title: post.caption?.split('\n')[0]?.trim() || post.service?.name || post.category?.name || 'Beauty look',
+    vendor: post.vendor?.businessName || 'Beauty professional',
+    service: post.service?.name || post.category?.name || 'Beauty service',
+    location: [post.location?.city, post.location?.state].filter(Boolean).join(', ') || 'Nigeria',
+    price,
+    image: media.thumbnailUrl || media.mediaUrl,
+    ratio: media.width && media.height ? String(media.width / media.height) : '0.8',
+    description: post.caption || post.service?.name || 'Discover this look on Blook.',
+    likes: post._count?.likes ?? 0,
+    comments: post._count?.comments ?? 0,
+    vendorId: post.vendor?.id,
+    serviceId: post.service ? (post as FeedPost & { serviceId?: string }).serviceId : undefined,
+    isLiked: Boolean(post.likes?.length),
+    isSaved: Boolean(post.saves?.length),
+  };
+}
 
 const categories = ['All', 'Braids', 'Locs', 'Lashes', 'Nails', 'Haircuts', 'Hair', 'Wigs', 'Natural Hair', 'Makeup', 'Treatments'];
 const desktopSections = [
@@ -65,6 +98,23 @@ const Icon = ({ name, size = 22 }: { name: 'plus' | 'chat' | 'home' | 'search' |
 
 export default function Home() {
   const [posts, setPosts] = useState(startingPosts);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedError, setFeedError] = useState('');
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
+  const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>('sign-in');
+  const [authName, setAuthName] = useState('');
+  const [authUsername, setAuthUsername] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [bookingDate, setBookingDate] = useState('');
+  const [bookingSlots, setBookingSlots] = useState<Slot[]>([]);
+  const [bookingSlot, setBookingSlot] = useState('');
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [slotsBusy, setSlotsBusy] = useState(false);
   const [category, setCategory] = useState('All');
   const [page, setPage] = useState<'discover' | 'search' | 'profile' | 'messages'>('discover');
   const [query, setQuery] = useState('');
@@ -75,12 +125,59 @@ export default function Home() {
   const [notice, setNotice] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
-  const [extraPage, setExtraPage] = useState(0);
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('Braids');
-  const [newPrice, setNewPrice] = useState('');
   const [newImage, setNewImage] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const requireSignedIn = (message: string) => {
+    setNotice(message);
+    setAuthMode('sign-in');
+    setShowAuth(true);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setFeedLoading(true);
+      setFeedError('');
+      try {
+        const params = new URLSearchParams({ limit: '50' });
+        if (category !== 'All' && category !== 'Hair') params.set('category', postSlug(category));
+        const result = await apiRequest<FeedPost[]>(`/v1/feed?${params}`);
+        if (cancelled) return;
+        const mapped = result.data.map(fromApiPost).filter((post): post is Post => Boolean(post));
+        setPosts(mapped);
+        setLiked(mapped.filter(post => post.isLiked).map(post => post.id));
+        setSaved(mapped.filter(post => post.isSaved).map(post => post.id));
+        setNextCursor(result.meta?.nextCursor ?? null);
+        setHasMore(Boolean(result.meta?.hasMore));
+      } catch (error) {
+        if (cancelled) return;
+        setFeedError(error instanceof Error ? error.message : 'Could not load the Blook feed.');
+      } finally {
+        if (!cancelled) setFeedLoading(false);
+      }
+    }, 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [category]);
+
+  useEffect(() => {
+    if (!showBooking || !detail?.vendorId || !detail.serviceId || !bookingDate) {
+      setBookingSlots([]);
+      return;
+    }
+    let cancelled = false;
+    setSlotsBusy(true);
+    setBookingSlots([]);
+    setBookingSlot('');
+    const params = new URLSearchParams({ vendorId: detail.vendorId, serviceId: detail.serviceId, date: bookingDate });
+    apiRequest<{ slots: Slot[] }>(`/v1/availability/slots?${params}`)
+      .then(result => { if (!cancelled) setBookingSlots(result.data.slots); })
+      .catch(error => { if (!cancelled) setNotice(error instanceof Error ? error.message : 'Could not load appointment times.'); })
+      .finally(() => { if (!cancelled) setSlotsBusy(false); });
+    return () => { cancelled = true; };
+  }, [showBooking, detail?.vendorId, detail?.serviceId, bookingDate]);
 
   const visiblePosts = useMemo(() => {
     let result = posts;
@@ -94,8 +191,28 @@ export default function Home() {
     return result;
   }, [posts, category, query, page, saved]);
 
-  const toggleLike = (id: string) => setLiked(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
-  const toggleSave = (id: string) => setSaved(items => items.includes(id) ? items.filter(item => item !== id) : [...items, id]);
+  const toggleLike = async (id: string) => {
+    const wasLiked = liked.includes(id);
+    setLiked(items => wasLiked ? items.filter(item => item !== id) : [...items, id]);
+    setPosts(items => items.map(post => post.id === id ? { ...post, likes: Math.max(0, post.likes + (wasLiked ? -1 : 1)) } : post));
+    try { await apiRequest(`/v1/posts/${encodeURIComponent(id)}/like`, { method: wasLiked ? 'DELETE' : 'POST' }); }
+    catch (error) {
+      setLiked(items => wasLiked ? [...items, id] : items.filter(item => item !== id));
+      setPosts(items => items.map(post => post.id === id ? { ...post, likes: Math.max(0, post.likes + (wasLiked ? 1 : -1)) } : post));
+      if (error instanceof ApiError && error.status === 401) requireSignedIn('Sign in to like this post.');
+      else setNotice(error instanceof Error ? error.message : 'Could not like this post.');
+    }
+  };
+  const toggleSave = async (id: string) => {
+    const wasSaved = saved.includes(id);
+    setSaved(items => wasSaved ? items.filter(item => item !== id) : [...items, id]);
+    try { await apiRequest(`/v1/posts/${encodeURIComponent(id)}/save`, { method: wasSaved ? 'DELETE' : 'POST' }); }
+    catch (error) {
+      setSaved(items => wasSaved ? [...items, id] : items.filter(item => item !== id));
+      if (error instanceof ApiError && error.status === 401) requireSignedIn('Sign in to save this post.');
+      else setNotice(error instanceof Error ? error.message : 'Could not save this post.');
+    }
+  };
 
   const onImage = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -103,23 +220,76 @@ export default function Home() {
     setNewImage(URL.createObjectURL(file));
   };
 
-  const createPost = (event: FormEvent) => {
+  const submitBooking = async (event: FormEvent) => {
     event.preventDefault();
-    if (!newTitle.trim()) return;
-    const created: Post = {
-      id: `local-${Date.now()}`, category: newCategory, title: newTitle.trim(), vendor: 'Your beauty business',
-      service: newTitle.trim(), location: 'Lagos', price: newPrice.trim() || 'Price on request',
-      image: newImage || '/reference/braids-clean.jpg', ratio: '0.78', description: `${newTitle.trim()} by Your beauty business.`, likes: 0, comments: 0,
-    };
-    setPosts(current => [created, ...current]);
-    setShowCreate(false); setPage('discover'); setCategory('All'); setNotice('Your post has been added to the feed.');
-    setNewTitle(''); setNewPrice(''); setNewImage('');
+    if (!detail?.serviceId || !bookingSlot) return;
+    setBookingBusy(true);
+    try {
+      const slot = bookingSlots.find(item => item.startAt === bookingSlot);
+      if (!slot) throw new Error('Choose an available appointment time.');
+      const hold = await apiRequest<{ token: string }>('/v1/bookings/holds', { method: 'POST', body: JSON.stringify({ serviceId: detail.serviceId, startAt: slot.startAt, ...(slot.staffId ? { staffId: slot.staffId } : {}) }) });
+      const booking = await apiRequest<{ id: string; depositAmount: number; status: string }>('/v1/bookings', { method: 'POST', body: JSON.stringify({ serviceId: detail.serviceId, startAt: slot.startAt, timezone: 'Africa/Lagos', holdToken: hold.data.token }) });
+      if (booking.data.depositAmount > 0) {
+        const payment = await apiRequest<{ checkoutUrl: string }>('/v1/payments/initialize', { method: 'POST', body: JSON.stringify({ bookingId: booking.data.id, callbackUrl: window.location.href }) });
+        window.location.assign(payment.data.checkoutUrl);
+        return;
+      }
+      setShowBooking(false); setDetail(null); setNotice('Your appointment has been booked.');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) requireSignedIn('Sign in before requesting an appointment.');
+      else setNotice(error instanceof Error ? error.message : 'Could not book this appointment.');
+    } finally { setBookingBusy(false); }
   };
 
-  const loadMore = () => {
-    const additions = startingPosts.slice((extraPage % 2) * 6, (extraPage % 2) * 6 + 6).map((post, index) => ({ ...post, id: `${post.id}-more-${extraPage}`, likes: post.likes + (index + 1) * (extraPage + 1) }));
-    setPosts(current => [...current, ...additions]);
-    setExtraPage(current => current + 1);
+  const createPost = async (event: FormEvent) => {
+    event.preventDefault();
+    const file = fileRef.current?.files?.[0];
+    if (!newTitle.trim() || !file) { setNotice('Choose a photo before publishing.'); return; }
+    setCreating(true);
+    try {
+      const categoriesResult = await apiRequest<{ id: string; name: string; slug: string }[]>('/v1/categories');
+      const selectedCategory = categoriesResult.data.find(item => item.slug === postSlug(newCategory));
+      if (!selectedCategory) throw new Error(`The ${newCategory} category is not available yet.`);
+      const signed = await apiRequest<{ uploadUrl: string; publicUrl: string | null }>('/v1/uploads/sign', { method: 'POST', body: JSON.stringify({ contentType: file.type, size: file.size, purpose: 'post' }) });
+      if (!signed.data.publicUrl) throw new Error('Post media storage is not configured on the backend.');
+      const uploadResponse = await fetch(signed.data.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+      if (!uploadResponse.ok) throw new Error('The photo upload failed. Please try again.');
+      await apiRequest('/v1/posts', { method: 'POST', body: JSON.stringify({ categoryId: selectedCategory.id, caption: newTitle.trim(), status: 'PUBLISHED', media: [{ mediaUrl: signed.data.publicUrl, mediaType: 'IMAGE' }] }) });
+      setShowCreate(false); setPage('discover'); setCategory('All'); setNotice('Your post has been published.');
+      setNewTitle(''); setNewImage(''); if (fileRef.current) fileRef.current.value = '';
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) requireSignedIn('Sign in with a vendor account to publish a post.');
+      else setNotice(error instanceof Error ? error.message : 'Could not publish this post.');
+    } finally { setCreating(false); }
+  };
+
+  const submitAuth = async (event: FormEvent) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    try {
+      const body = authMode === 'sign-in'
+        ? { email: authEmail, password: authPassword }
+        : { name: authName, username: authUsername, email: authEmail, password: authPassword };
+      const response = await fetch(`/api/auth/${authMode}/email`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const result = await response.json().catch(() => null) as { message?: string; error?: { message?: string } } | null;
+      if (!response.ok) throw new Error(result?.message ?? result?.error?.message ?? 'Could not sign in.');
+      setShowAuth(false);
+      setNotice(authMode === 'sign-up' ? 'Account created. Check your email to verify it.' : 'You are signed in.');
+      const currentCategory = category;
+      setCategory('All'); setTimeout(() => setCategory(currentCategory), 0);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Authentication failed.'); }
+    finally { setAuthBusy(false); }
+  };
+
+  const loadMore = async () => {
+    if (!nextCursor || !hasMore) return;
+    try {
+      const result = await apiRequest<FeedPost[]>(`/v1/feed?limit=50&cursor=${encodeURIComponent(nextCursor)}`);
+      const additions = result.data.map(fromApiPost).filter((post): post is Post => Boolean(post));
+      setPosts(current => [...current, ...additions]);
+      setNextCursor(result.meta?.nextCursor ?? null);
+      setHasMore(Boolean(result.meta?.hasMore));
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not load more ideas.'); }
   };
   const featuredColumns = Array.from({ length: 6 }, (_, columnIndex) => [posts[columnIndex], posts[columnIndex + 6]].filter((post): post is Post => Boolean(post)));
 
@@ -151,6 +321,8 @@ export default function Home() {
       {page === 'discover' && <div className="feed-heading"><div><p className="eyebrow">Your next look starts here</p><h1>{category === 'All' ? 'Beauty, made discoverable.' : `${category} to love`}</h1></div><span>{visiblePosts.length} ideas</span></div>}
       {page === 'search' && <div className="feed-heading search-results-heading"><div><p className="eyebrow">Blook discovery</p><h1>{query ? `Results for “${query}”` : 'Explore beauty ideas'}</h1></div><span>{visiblePosts.length} results</span></div>}
       {page === 'profile' && <div className="feed-heading saved-heading"><div><p className="eyebrow">Your collection</p><h1>Saved ideas</h1></div><span>{visiblePosts.length} saved</span></div>}
+      {feedError && <p className="feed-api-error" role="status">Could not reach the live Blook feed. Showing the saved preview while the connection is unavailable. {feedError}</p>}
+      {feedLoading && <p className="feed-api-loading" role="status">Loading the latest looks…</p>}
       {visiblePosts.length ? <div className="masonry-feed">{visiblePosts.map(post => <article className="post-card" key={post.id}>
         <div className="post-image-wrap" style={{ aspectRatio: post.ratio }}>
           <button className="post-open" onClick={() => setDetail(post)} aria-label={`View ${post.title} by ${post.vendor}`}><img src={post.image} alt={`${post.title}, by ${post.vendor}`}/></button>
@@ -159,7 +331,7 @@ export default function Home() {
         </div>
         <button className="post-copy" onClick={() => setDetail(post)}><span className="post-title">{post.title}</span><span className="post-vendor">{post.vendor}</span><span className="post-price">{post.price}</span></button>
       </article>)}</div> : <div className="empty-state"><h2>{page === 'profile' ? 'No saved ideas yet' : 'No matching ideas yet'}</h2><p>{page === 'profile' ? 'Tap the bookmark on a post to keep it here.' : 'Try another service or search term.'}</p><button onClick={() => { setCategory('All'); setQuery(''); setPage('discover'); }}>Show all ideas</button></div>}
-      {page !== 'profile' && visiblePosts.length > 0 && <button className="load-more" onClick={loadMore}>Load more ideas</button>}
+      {page !== 'profile' && hasMore && <button className="load-more" disabled={feedLoading} onClick={loadMore}>Load more ideas</button>}
     </section>}
 
     <nav className="bottom-nav" aria-label="Main navigation">
@@ -173,13 +345,15 @@ export default function Home() {
       <img className="dialog-image" src={detail.image} alt={detail.title}/>
       <div className="dialog-content"><div className="dialog-provider"><span className="vendor-avatar">{detail.vendor.slice(0,1)}</span><div><b>{detail.vendor}</b><span><Icon name="pin" size={14}/>{detail.location}</span></div></div>
         <h2>{detail.title}</h2><p className="dialog-description">{detail.description}</p><div className="dialog-service"><span>{detail.service}</span><b>{detail.price}</b></div><div className="dialog-social"><button onClick={() => toggleLike(detail.id)}><Icon name="heart" size={18}/>{detail.likes + (liked.includes(detail.id) ? 1 : 0)} likes</button><span>{detail.comments} comments</span><button onClick={() => toggleSave(detail.id)}><Icon name="bookmark" size={17}/>{saved.includes(detail.id) ? 'Saved' : 'Save'}</button></div>
-        {showBooking ? <form className="booking-form" onSubmit={event => { event.preventDefault(); setShowBooking(false); setDetail(null); setNotice('Appointment request saved. The professional can confirm your time.'); }}><label>Choose a date<input required type="date"/></label><label>Preferred time<select defaultValue=""><option value="" disabled>Select a time</option><option>10:00 AM</option><option>12:00 PM</option><option>2:00 PM</option><option>4:00 PM</option></select></label><button className="book-button">Request appointment</button></form> : <div className="dialog-actions"><button className="outline-button" onClick={() => { setVendorProfile(detail); setDetail(null); }}>View Profile</button><button className="book-button" onClick={() => setShowBooking(true)}>Book Appointment</button></div>}
+        {showBooking ? <form className="booking-form" onSubmit={submitBooking}>{detail.serviceId && detail.vendorId ? <><label>Choose a date<input required type="date" min={new Date().toLocaleDateString('en-CA')} value={bookingDate} onChange={event => setBookingDate(event.target.value)}/></label><label>Available time<select required value={bookingSlot} onChange={event => setBookingSlot(event.target.value)} disabled={!bookingDate || slotsBusy || !bookingSlots.length}><option value="">{slotsBusy ? 'Loading times…' : bookingSlots.length ? 'Select a time' : bookingDate ? 'No times available' : 'Choose a date first'}</option>{bookingSlots.map(slot => <option key={slot.startAt} value={slot.startAt}>{new Date(slot.startAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}</option>)}</select></label><button className="book-button" disabled={bookingBusy || !bookingSlot}>{bookingBusy ? 'Booking…' : 'Continue to booking'}</button></> : <><p>This post does not have a bookable service attached yet.</p><button type="button" className="outline-button" onClick={() => setShowBooking(false)}>Back</button></>}</form> : <div className="dialog-actions"><button className="outline-button" onClick={() => { setVendorProfile(detail); setDetail(null); }}>View Profile</button><button className="book-button" onClick={() => { if (!detail.serviceId || !detail.vendorId) { setShowBooking(true); return; } setBookingDate(''); setShowBooking(true); }}>Book Appointment</button></div>}
       </div>
     </section></div>}
 
     {vendorProfile && <div className="dialog-scrim" role="presentation" onClick={() => setVendorProfile(null)}><section className="vendor-dialog" role="dialog" aria-modal="true" aria-label={`${vendorProfile.vendor} profile`} onClick={event => event.stopPropagation()}><button className="dialog-close" aria-label="Close profile" onClick={() => setVendorProfile(null)}><Icon name="close"/></button><div className="vendor-profile-head"><span className="vendor-avatar large">{vendorProfile.vendor.slice(0,1)}</span><p className="eyebrow">Beauty professional</p><h2>{vendorProfile.vendor}</h2><span className="vendor-location"><Icon name="pin" size={15}/>{vendorProfile.location}</span><p>Trusted local artist sharing thoughtful, detail-led beauty work.</p></div><div className="vendor-profile-service"><div><b>{vendorProfile.service}</b><span>{vendorProfile.title}</span></div><strong>{vendorProfile.price}</strong></div><div className="vendor-profile-actions"><button className="outline-button" onClick={() => { setVendorProfile(null); setPage('messages'); }}>Message</button><button className="book-button" onClick={() => { setDetail(vendorProfile); setVendorProfile(null); setShowBooking(true); }}>Book Appointment</button></div></section></div>}
 
-    {showCreate && <div className="dialog-scrim" role="presentation" onClick={() => setShowCreate(false)}><form className="create-dialog" role="dialog" aria-modal="true" aria-label="Create a post" onSubmit={createPost} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close create post" onClick={() => setShowCreate(false)}><Icon name="close"/></button><p className="eyebrow">Share your work</p><h2>Create a post</h2><label className="upload-preview">{newImage ? <img src={newImage} alt="Selected upload preview"/> : <><Icon name="plus" size={30}/><span>Add a photo of your work</span></>}<input ref={fileRef} type="file" accept="image/*" onChange={onImage}/></label><label>Style or service name<input required value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="e.g. Soft boho braids"/></label><div className="form-row"><label>Category<select value={newCategory} onChange={event => setNewCategory(event.target.value)}>{categories.slice(1).map(item => <option key={item}>{item}</option>)}</select></label><label>Price<input value={newPrice} onChange={event => setNewPrice(event.target.value)} placeholder="e.g. ₦45,000"/></label></div><button className="book-button create-submit">Publish post</button></form></div>}
+    {showCreate && <div className="dialog-scrim" role="presentation" onClick={() => setShowCreate(false)}><form className="create-dialog" role="dialog" aria-modal="true" aria-label="Create a post" onSubmit={createPost} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close create post" onClick={() => setShowCreate(false)}><Icon name="close"/></button><p className="eyebrow">Share your work</p><h2>Create a post</h2><label className="upload-preview">{newImage ? <img src={newImage} alt="Selected upload preview"/> : <><Icon name="plus" size={30}/><span>Add a photo of your work</span></>}<input ref={fileRef} type="file" accept="image/*" onChange={onImage}/></label><label>Style or service name<input required value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="e.g. Soft boho braids"/></label><label>Category<select value={newCategory} onChange={event => setNewCategory(event.target.value)}>{categories.slice(1).map(item => <option key={item}>{item}</option>)}</select></label><button className="book-button create-submit" disabled={creating}>{creating ? 'Publishing…' : 'Publish post'}</button></form></div>}
+
+    {showAuth && <div className="dialog-scrim" role="presentation" onClick={() => setShowAuth(false)}><form className="create-dialog auth-dialog" role="dialog" aria-modal="true" aria-label={authMode === 'sign-in' ? 'Sign in' : 'Create account'} onSubmit={submitAuth} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close sign in" onClick={() => setShowAuth(false)}><Icon name="close"/></button><p className="eyebrow">Welcome to Blook</p><h2>{authMode === 'sign-in' ? 'Sign in' : 'Create your account'}</h2>{authMode === 'sign-up' && <><label>Your name<input required value={authName} onChange={event => setAuthName(event.target.value)}/></label><label>Username<input required value={authUsername} onChange={event => setAuthUsername(event.target.value)} minLength={3}/></label></>}<label>Email<input required type="email" value={authEmail} onChange={event => setAuthEmail(event.target.value)}/></label><label>Password<input required type="password" value={authPassword} onChange={event => setAuthPassword(event.target.value)} minLength={8}/></label><button className="book-button create-submit" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'sign-in' ? 'Sign in' : 'Create account'}</button><button type="button" className="auth-toggle" onClick={() => setAuthMode(authMode === 'sign-in' ? 'sign-up' : 'sign-in')}>{authMode === 'sign-in' ? 'New to Blook? Create an account' : 'Already have an account? Sign in'}</button></form></div>}
 
     {notice && <div className="app-toast" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
   </main>;

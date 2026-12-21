@@ -5,12 +5,14 @@ type AppRoutes = "/"
 type PageRoutes = never
 type LayoutRoutes = "/"
 type RedirectRoutes = never
-type RewriteRoutes = never
+type RewriteRoutes = "/api/auth/[[...path]]" | "/api/backend/[[...path]]"
 type Routes = AppRoutes | PageRoutes | LayoutRoutes | RedirectRoutes | RewriteRoutes
 
 
 interface ParamMap {
   "/": {}
+  "/api/auth/[[...path]]": { "path"?: string[]; }
+  "/api/backend/[[...path]]": { "path"?: string[]; }
 }
 
 

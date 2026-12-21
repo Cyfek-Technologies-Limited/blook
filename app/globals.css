@@ -51,6 +51,11 @@ button { color: inherit; cursor: pointer; }
 .post-price { margin-top: 2px; color: #23231f; font-size: 13px; font-weight: 700; }
 .load-more, .empty-state button, .empty-page button { display: block; margin: 18px auto 0; border: 0; border-radius: 999px; background: #f1f1ee; padding: 12px 20px; font-size: 13px; font-weight: 600; }
 .search-panel { display: none; }
+.feed-api-error, .feed-api-loading { margin: 8px 0 14px; border-radius: 12px; padding: 11px 14px; font-size: 12px; }
+.feed-api-error { background: #fff4ed; color: #8d3714; }
+.feed-api-loading { background: #f7f7f5; color: #666; }
+.auth-toggle { display: block; margin: 13px auto 0; border: 0; background: transparent; color: var(--brand); font-size: 12px; font-weight: 600; }
+.create-dialog button:disabled { cursor: wait; opacity: .65; }
 .empty-state { padding: 70px 20px; text-align: center; }
 .empty-state h2 { margin-bottom: 6px; font-size: 20px; }
 .empty-state p, .empty-page p, .profile-panel p { color: var(--muted); font-size: 14px; }
