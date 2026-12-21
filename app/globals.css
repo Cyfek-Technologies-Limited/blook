@@ -46,15 +46,6 @@ body { font-family: Arial, Helvetica, sans-serif; }
   body { font-family: Arial, Helvetica, sans-serif; }
   .desktop-view { display: none !important; }
   .mobile-view { display: block; min-height: 100dvh; background: #000; color: #fff; }
-  .ios-status { position: relative; display: flex; height: 60px; align-items: center; justify-content: space-between; padding: 0 30px 0 50px; font-size: 18px; font-weight: 600; letter-spacing: .1px; }
-  .dynamic-island { position: absolute; left: 49%; top: 12px; display: flex; height: 44px; width: min(212px,43vw); transform: translateX(-50%); align-items: center; border: 1.5px solid #063f1c; border-radius: 24px; background: #020503; padding-left: 12px; }
-  .dynamic-island b { display: flex; height: 23px; width: 23px; align-items: center; justify-content: center; border: 2px solid #21e875; border-radius: 50%; color: #20e875; font-size: 17px; line-height: 1; }
-  .status-right { display: flex; align-items: center; gap: 8px; font-size: 15px; }
-  .signal-bars { display: flex; height: 16px; align-items: end; gap: 2px; }
-  .signal-bars b { display: block; width: 3px; border-radius: 2px; background: white; }
-  .signal-bars b:nth-child(1) { height: 6px; }.signal-bars b:nth-child(2) { height: 9px; }.signal-bars b:nth-child(3) { height: 12px; }.signal-bars b:nth-child(4) { height: 15px; }
-  .battery { position: relative; min-width: 34px; border: 1.5px solid white; border-radius: 6px; padding: 1px 3px; text-align: center; font-size: 12px; line-height: 15px; }
-  .battery::after { position: absolute; right: -4px; top: 5px; height: 6px; width: 2px; border-radius: 0 2px 2px 0; background: white; content: ""; }
   .mobile-brandbar { display: flex; height: 75px; align-items: center; gap: 24px; padding: 0 19px; }
   .mobile-wordmark { display: flex; flex: 1; align-items: center; gap: 4px; white-space: nowrap; font-size: 27px; font-weight: 700; letter-spacing: -1.3px; }
   .mobile-p-mark { display: inline-flex; height: 30px; width: 30px; align-items: center; justify-content: center; border: 3px solid white; border-radius: 50%; padding: 0 0 4px 1px; font: 700 23px/1 Georgia,serif; }
@@ -68,19 +59,19 @@ body { font-family: Arial, Helvetica, sans-serif; }
   .mobile-feed { position: relative; padding: 0 4px 100px 5px; }
   .mobile-feed-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 6px; }
   .mobile-feed-column { display: flex; min-width: 0; flex-direction: column; gap: 0; }
-  .mobile-pin { min-width: 0; overflow: hidden; }
-  .mobile-pin img { display: block; height: auto; width: 100%; object-fit: cover; }
+  .mobile-product { display: block; width: 100%; min-width: 0; overflow: hidden; border: 0; padding: 0; background: transparent; color: white; text-align: left; }
+  .mobile-product > img { display: block; height: auto; width: 100%; object-fit: cover; }
   .mobile-braids { aspect-ratio: 241 / 353; border-radius: 17px 17px 13px 13px; }
   .mobile-blue-suit { aspect-ratio: 242 / 431; border-radius: 17px; }
-  .mobile-caption { display: flex; height: 39px; align-items: center; justify-content: space-between; gap: 4px; overflow: hidden; padding: 0 6px; font-size: 13px; font-weight: 500; white-space: nowrap; }
-  .mobile-caption span { overflow: hidden; text-overflow: ellipsis; }
-  .mobile-story .mobile-caption { height: 37px; }
-  .mobile-caption b,.mobile-dotline { flex: 0 0 auto; font-size: 13px; letter-spacing: 1px; }
-  .mobile-dotline { display: flex; height: 35px; align-items: center; justify-content: flex-end; padding-right: 7px; }
-  .mobile-story img { aspect-ratio: 241 / 302; border-radius: 16px; }
+  .mobile-product-details { display: block; overflow: hidden; padding: 7px 6px 10px; }
+  .mobile-product-title { display: flex; align-items: center; justify-content: space-between; gap: 4px; overflow: hidden; font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .mobile-product-title b { flex: 0 0 auto; font-size: 13px; letter-spacing: 1px; }
+  .mobile-product-title::first-letter { text-transform: uppercase; }
+  .mobile-product-price { display: block; margin-top: 4px; font-size: 13px; font-weight: 600; }
+  .mobile-story > img { aspect-ratio: 241 / 302; border-radius: 16px; }
   .mobile-sale { aspect-ratio: 241 / 103; border-radius: 16px; }
-  .mobile-fashion-board img { aspect-ratio: 242 / 362; border-radius: 17px; }
-  .mobile-bottom-partial img { aspect-ratio: 242 / 360; border-radius: 17px; }
+  .mobile-fashion-board { aspect-ratio: 242 / 362; border-radius: 17px; }
+  .mobile-bottom-partial > img { aspect-ratio: 242 / 360; border-radius: 17px; }
   .update-feed { position: absolute; z-index: 3; top: 14px; left: 50%; display: flex; height: 42px; transform: translateX(-50%); align-items: center; gap: 9px; border: 1px solid #353535; border-radius: 13px; background: #030303; padding: 0 13px; color: white; font-size: 16px; white-space: nowrap; box-shadow: 0 2px 8px #0006; }
   .update-feed span { font-size: 19px; }
   .mobile-bottom-nav { position: fixed; z-index: 5; bottom: 38px; left: 50%; display: flex; height: 60px; transform: translateX(-50%); gap: 12px; }
@@ -88,5 +79,12 @@ body { font-family: Arial, Helvetica, sans-serif; }
   .mobile-bottom-button.active { background: #191919; }
   .profile-dot { border-radius: 20px; background: #252525; color: #f4438b; font-size: 18px; }
   .profile-dot span { display: flex; height: 28px; width: 28px; align-items: center; justify-content: center; border-radius: 50%; background: #ec4387; color: #111; }
+  .mobile-product-modal { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: #000b; padding: 24px; }
+  .mobile-product-dialog { position: relative; width: min(100%,360px); overflow: hidden; border-radius: 20px; background: #202020; padding-bottom: 20px; }
+  .mobile-product-dialog > img { display: block; max-height: 56dvh; width: 100%; object-fit: cover; }
+  .mobile-product-dialog h2 { margin: 16px 18px 4px; font-size: 19px; font-weight: 600; }
+  .mobile-product-dialog p { margin: 0 18px 14px; font-size: 16px; font-weight: 600; }
+  .mobile-modal-close { position: absolute; right: 10px; top: 10px; z-index: 1; display: flex; height: 34px; width: 34px; align-items: center; justify-content: center; border-radius: 50%; background: #0009; color: white; font-size: 26px; line-height: 1; }
+  .mobile-save-button { margin-left: 18px; border-radius: 999px; background: #e60023; padding: 10px 16px; color: white; font-weight: 600; }
   .mobile-toast { position: fixed; z-index: 10; bottom: 110px; left: 50%; transform: translateX(-50%); border-radius: 999px; background: #222; padding: 10px 16px; color: white; font-size: 13px; white-space: nowrap; }
 }

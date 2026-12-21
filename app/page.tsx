@@ -33,6 +33,7 @@ export default function Home() {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState('Home');
   const [notice, setNotice] = useState('');
+  const [selectedProduct, setSelectedProduct] = useState<{ title: string; price: string; image: string } | null>(null);
   const nav = [
     { label: 'Home', icon: 'home' as const }, { label: 'Your boards', icon: 'boards' as const },
     { label: 'Create', icon: 'create' as const }, { label: 'Notifications', icon: 'bell' as const },
@@ -70,11 +71,8 @@ export default function Home() {
     </section>
 
     <section className="mobile-view" aria-label="Pinterest mobile feed">
-      <div className="ios-status" aria-label="12:51, 5G, 49 percent battery">
-        <span>12:51</span><span className="dynamic-island"><b>♧</b></span><span className="status-right"><i className="signal-bars"><b/><b/><b/><b/></i><span>5G</span><span className="battery">49</span></span>
-      </div>
       <header className="mobile-brandbar">
-        <div className="mobile-wordmark"><span className="mobile-p-mark">p</span><span>Pinterest</span></div>
+        <div className="mobile-wordmark"><span className="mobile-p-mark">p</span><span>Blup</span></div>
         <button aria-label="Create a pin" onClick={() => setNotice('Create a Pin')} className="mobile-header-action plus-icon">+</button>
         <button aria-label="Messages" onClick={() => setNotice('Messages')} className="mobile-header-action mobile-message"><Icon name="messages" size={28}/><i/></button>
       </header>
@@ -84,14 +82,14 @@ export default function Home() {
       <div className="mobile-feed">
         <div className="mobile-feed-columns">
           <div className="mobile-feed-column">
-            <article className="mobile-pin"><img className="mobile-braids" src="/reference/m-braids.jpg" alt="Braided hairstyle lookbook"/><div className="mobile-caption"><span>Full Lookbook: Braids Round F...</span><b>•••</b></div></article>
-            <article className="mobile-pin mobile-story"><img src="/reference/m-story.jpg" alt="A funny text post with a street interview"/><div className="mobile-caption"><span>20+ Funny Texts That Show H...</span><b>•••</b></div></article>
-            <article className="mobile-pin"><img className="mobile-sale" src="/reference/m-sale.jpg" alt="Lushmas sale pin"/></article>
+            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Full Loop Braids', price: '₦85,000', image: '/reference/m-braids.jpg' })}><img className="mobile-braids" src="/reference/m-braids.jpg" alt="Braided hairstyle lookbook"/><span className="mobile-product-details"><span className="mobile-product-title">Full Loop Braids <b>•••</b></span><span className="mobile-product-price">₦85,000</span></span></button>
+            <button type="button" className="mobile-product mobile-story" onClick={() => setSelectedProduct({ title: 'Homeboy Gave Her Options', price: '₦4,500', image: '/reference/m-story.jpg' })}><img src="/reference/m-story.jpg" alt="A funny text post with a street interview"/><span className="mobile-product-details"><span className="mobile-product-title">Homeboy Gave Her Options <b>•••</b></span><span className="mobile-product-price">₦4,500</span></span></button>
+            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Lushmas Sale', price: '₦12,500', image: '/reference/m-sale.jpg' })}><img className="mobile-sale" src="/reference/m-sale.jpg" alt="Lushmas sale pin"/><span className="mobile-product-details"><span className="mobile-product-title">Lushmas Sale <b>•••</b></span><span className="mobile-product-price">₦12,500</span></span></button>
           </div>
           <div className="mobile-feed-column">
-            <article className="mobile-pin"><img className="mobile-blue-suit" src="/reference/m-blue-suit.jpg" alt="Blue suit and cape outfit"/><div className="mobile-dotline">•••</div></article>
-            <article className="mobile-pin"><img className="mobile-fashion-board" src="/reference/m-fashion-board.jpg" alt="Indo-Western fashion mood board"/><div className="mobile-dotline">•••</div></article>
-            <article className="mobile-pin mobile-bottom-partial"><img src="/reference/m-next-right.jpg" alt="Another idea in the feed"/></article>
+            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Blue Suit and Cape', price: '₦270,000', image: '/reference/m-blue-suit.jpg' })}><img className="mobile-blue-suit" src="/reference/m-blue-suit.jpg" alt="Blue suit and cape outfit"/><span className="mobile-product-details"><span className="mobile-product-title">Blue Suit and Cape <b>•••</b></span><span className="mobile-product-price">₦270,000</span></span></button>
+            <button type="button" className="mobile-product" onClick={() => setSelectedProduct({ title: 'Indo-Western Muse', price: '₦48,000', image: '/reference/m-fashion-board.jpg' })}><img className="mobile-fashion-board" src="/reference/m-fashion-board.jpg" alt="Indo-Western fashion mood board"/><span className="mobile-product-details"><span className="mobile-product-title">Indo-Western Muse <b>•••</b></span><span className="mobile-product-price">₦48,000</span></span></button>
+            <button type="button" className="mobile-product mobile-bottom-partial" onClick={() => setSelectedProduct({ title: 'Beauty Inspiration', price: '₦8,500', image: '/reference/m-next-right.jpg' })}><img src="/reference/m-next-right.jpg" alt="Another idea in the feed"/><span className="mobile-product-details"><span className="mobile-product-title">Beauty Inspiration</span><span className="mobile-product-price">₦8,500</span></span></button>
           </div>
         </div>
         <button className="update-feed" onClick={() => setNotice('Your feed is up to date')}><span>⚙</span> Update your feed</button>
@@ -101,6 +99,7 @@ export default function Home() {
         <button aria-label="Search" className="mobile-bottom-button" onClick={() => setNotice('Search')}><Icon name="search" size={29}/></button>
         <button aria-label="Profile" className="mobile-bottom-button profile-dot" onClick={() => setNotice('Profile')}><span>F</span></button>
       </nav>
+      {selectedProduct && <div className="mobile-product-modal" role="dialog" aria-modal="true" aria-label={selectedProduct.title} onClick={() => setSelectedProduct(null)}><div className="mobile-product-dialog" onClick={event => event.stopPropagation()}><button className="mobile-modal-close" aria-label="Close" onClick={() => setSelectedProduct(null)}>×</button><img src={selectedProduct.image} alt=""/><h2>{selectedProduct.title}</h2><p>{selectedProduct.price}</p><button className="mobile-save-button" onClick={() => { setSelectedProduct(null); setNotice('Saved to your ideas'); }}>Save idea</button></div></div>}
       {notice && <div role="status" className="mobile-toast">{notice}</div>}
     </section>
   </main>;
