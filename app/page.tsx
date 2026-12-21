@@ -2,6 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, ApiError, FeedPost, postSlug } from './lib/api';
+import { showGoogleOneTap } from './lib/google-one-tap';
 
 type Post = {
   id: string;
@@ -17,6 +18,7 @@ type Post = {
   likes: number;
   comments: number;
   vendorId?: string;
+  vendorSlug?: string;
   serviceId?: string;
   isLiked?: boolean;
   isSaved?: boolean;
@@ -44,6 +46,7 @@ function fromApiPost(post: FeedPost): Post | null {
     likes: post._count?.likes ?? 0,
     comments: post._count?.comments ?? 0,
     vendorId: post.vendor?.id,
+    vendorSlug: post.vendor?.slug,
     serviceId: post.service ? (post as FeedPost & { serviceId?: string }).serviceId : undefined,
     isLiked: Boolean(post.likes?.length),
     isSaved: Boolean(post.saves?.length),
@@ -103,13 +106,9 @@ export default function Home() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [showAuth, setShowAuth] = useState(false);
-  const [authMode, setAuthMode] = useState<'sign-in' | 'sign-up'>('sign-in');
-  const [authName, setAuthName] = useState('');
-  const [authUsername, setAuthUsername] = useState('');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authBusy, setAuthBusy] = useState(false);
+  const [showGooglePrompt, setShowGooglePrompt] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [hasSession, setHasSession] = useState(false);
   const [bookingDate, setBookingDate] = useState('');
   const [bookingSlots, setBookingSlots] = useState<Slot[]>([]);
   const [bookingSlot, setBookingSlot] = useState('');
@@ -119,7 +118,6 @@ export default function Home() {
   const [page, setPage] = useState<'discover' | 'search' | 'profile' | 'messages'>('discover');
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<Post | null>(null);
-  const [vendorProfile, setVendorProfile] = useState<Post | null>(null);
   const [liked, setLiked] = useState<string[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
@@ -132,8 +130,23 @@ export default function Home() {
 
   const requireSignedIn = (message: string) => {
     setNotice(message);
-    setAuthMode('sign-in');
-    setShowAuth(true);
+    const returnTo = `${window.location.pathname}${window.location.search}`;
+    window.location.assign(`/auth?mode=sign-in&returnTo=${encodeURIComponent(returnTo)}`);
+  };
+
+  const continueWithGoogle = async () => {
+    setGoogleBusy(true);
+    try {
+      const response = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'google', callbackURL: window.location.origin }),
+      });
+      const result = await response.json().catch(() => null) as { url?: string; message?: string; error?: { message?: string } } | null;
+      if (!response.ok || !result?.url) throw new Error(result?.message ?? result?.error?.message ?? 'Google sign-in is not available right now.');
+      window.location.assign(result.url);
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Google sign-in failed.'); setGoogleBusy(false); }
   };
 
   useEffect(() => {
@@ -161,6 +174,38 @@ export default function Home() {
     }, 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [category]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+    fetch('/api/auth/get-session', { credentials: 'same-origin' })
+      .then(response => response.json())
+      .then(result => {
+        if (!cancelled) setHasSession(Boolean(result?.user || result?.session));
+        if (cancelled || result?.user || result?.session) return;
+        timer = window.setTimeout(() => {
+          if (sessionStorage.getItem('blook-auth-prompt-dismissed')) return;
+          const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+          if (googleClientId) showGoogleOneTap(googleClientId, () => window.location.reload(), () => setShowGooglePrompt(true), message => { setNotice(message); setShowGooglePrompt(true); });
+          else setShowGooglePrompt(true);
+        }, 10_000);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        timer = window.setTimeout(() => {
+          if (sessionStorage.getItem('blook-auth-prompt-dismissed')) return;
+          const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+          if (googleClientId) showGoogleOneTap(googleClientId, () => window.location.reload(), () => setShowGooglePrompt(true), message => { setNotice(message); setShowGooglePrompt(true); });
+          else setShowGooglePrompt(true);
+        }, 10_000);
+      });
+    return () => { cancelled = true; if (timer) window.clearTimeout(timer); };
+  }, []);
+
+  const openProfile = () => {
+    if (!hasSession) window.location.assign('/auth?mode=sign-in&returnTo=%2F');
+    else setPage('profile');
+  };
 
   useEffect(() => {
     if (!showBooking || !detail?.vendorId || !detail.serviceId || !bookingDate) {
@@ -263,24 +308,6 @@ export default function Home() {
     } finally { setCreating(false); }
   };
 
-  const submitAuth = async (event: FormEvent) => {
-    event.preventDefault();
-    setAuthBusy(true);
-    try {
-      const body = authMode === 'sign-in'
-        ? { email: authEmail, password: authPassword }
-        : { name: authName, username: authUsername, email: authEmail, password: authPassword };
-      const response = await fetch(`/api/auth/${authMode}/email`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const result = await response.json().catch(() => null) as { message?: string; error?: { message?: string } } | null;
-      if (!response.ok) throw new Error(result?.message ?? result?.error?.message ?? 'Could not sign in.');
-      setShowAuth(false);
-      setNotice(authMode === 'sign-up' ? 'Account created. Check your email to verify it.' : 'You are signed in.');
-      const currentCategory = category;
-      setCategory('All'); setTimeout(() => setCategory(currentCategory), 0);
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Authentication failed.'); }
-    finally { setAuthBusy(false); }
-  };
-
   const loadMore = async () => {
     if (!nextCursor || !hasMore) return;
     try {
@@ -300,7 +327,7 @@ export default function Home() {
       <div className="header-actions">
         <button className="create-post-button" aria-label="Create a post" onClick={() => setShowCreate(true)}><Icon name="plus" size={25}/><span>Create</span></button>
         <button className="icon-action message-action" aria-label="Messages" onClick={() => setPage('messages')}><Icon name="chat" size={24}/></button>
-        <button className={`icon-action desktop-profile ${page === 'profile' ? 'active' : ''}`} aria-label="Profile and saved ideas" onClick={() => setPage('profile')}><Icon name="profile" size={22}/></button>
+      <button className={`icon-action desktop-profile ${page === 'profile' ? 'active' : ''}`} aria-label="Profile and saved ideas" onClick={openProfile}><Icon name="profile" size={22}/></button>
       </div>
     </header>
 
@@ -327,7 +354,7 @@ export default function Home() {
         <div className="post-image-wrap" style={{ aspectRatio: post.ratio }}>
           <button className="post-open" onClick={() => setDetail(post)} aria-label={`View ${post.title} by ${post.vendor}`}><img src={post.image} alt={`${post.title}, by ${post.vendor}`}/></button>
           <button aria-label={liked.includes(post.id) ? 'Unlike post' : 'Like post'} className={`post-like ${liked.includes(post.id) ? 'is-liked' : ''}`} onClick={() => toggleLike(post.id)}><Icon name="heart" size={20}/></button>
-          <button aria-label={saved.includes(post.id) ? 'Remove saved post' : 'Save post'} className={`post-save ${saved.includes(post.id) ? 'is-saved' : ''}`} onClick={() => toggleSave(post.id)}><Icon name="bookmark" size={17}/><span>{saved.includes(post.id) ? 'Saved' : 'Save'}</span></button>
+          <button aria-label={saved.includes(post.id) ? 'Remove saved post' : 'Save post'} className={`post-save ${saved.includes(post.id) ? 'is-saved' : ''}`} onClick={() => toggleSave(post.id)}><Icon name="bookmark" size={17}/></button>
         </div>
         <button className="post-copy" onClick={() => setDetail(post)}><span className="post-title">{post.title}</span><span className="post-vendor">{post.vendor}</span><span className="post-price">{post.price}</span></button>
       </article>)}</div> : <div className="empty-state"><h2>{page === 'profile' ? 'No saved ideas yet' : 'No matching ideas yet'}</h2><p>{page === 'profile' ? 'Tap the bookmark on a post to keep it here.' : 'Try another service or search term.'}</p><button onClick={() => { setCategory('All'); setQuery(''); setPage('discover'); }}>Show all ideas</button></div>}
@@ -337,23 +364,21 @@ export default function Home() {
     <nav className="bottom-nav" aria-label="Main navigation">
       <button className={page === 'discover' ? 'active' : ''} aria-label="Home and discover" onClick={() => { setPage('discover'); setQuery(''); setCategory('All'); }}><Icon name="home"/><span>Discover</span></button>
       <button className={page === 'search' ? 'active' : ''} aria-label="Search" onClick={() => setPage('search')}><Icon name="search"/><span>Search</span></button>
-      <button className={page === 'profile' ? 'active' : ''} aria-label="Profile and saved ideas" onClick={() => setPage('profile')}><Icon name="profile"/><span>Profile</span></button>
+      <button className={page === 'profile' ? 'active' : ''} aria-label="Profile and saved ideas" onClick={openProfile}><Icon name="profile"/><span>Profile</span></button>
     </nav>
 
     {detail && <div className="dialog-scrim" role="presentation" onClick={() => { setDetail(null); setShowBooking(false); }}><section className="post-dialog" role="dialog" aria-modal="true" aria-label={detail.title} onClick={event => event.stopPropagation()}>
       <button className="dialog-close" aria-label="Close post" onClick={() => { setDetail(null); setShowBooking(false); }}><Icon name="close"/></button>
       <img className="dialog-image" src={detail.image} alt={detail.title}/>
       <div className="dialog-content"><div className="dialog-provider"><span className="vendor-avatar">{detail.vendor.slice(0,1)}</span><div><b>{detail.vendor}</b><span><Icon name="pin" size={14}/>{detail.location}</span></div></div>
-        <h2>{detail.title}</h2><p className="dialog-description">{detail.description}</p><div className="dialog-service"><span>{detail.service}</span><b>{detail.price}</b></div><div className="dialog-social"><button onClick={() => toggleLike(detail.id)}><Icon name="heart" size={18}/>{detail.likes + (liked.includes(detail.id) ? 1 : 0)} likes</button><span>{detail.comments} comments</span><button onClick={() => toggleSave(detail.id)}><Icon name="bookmark" size={17}/>{saved.includes(detail.id) ? 'Saved' : 'Save'}</button></div>
-        {showBooking ? <form className="booking-form" onSubmit={submitBooking}>{detail.serviceId && detail.vendorId ? <><label>Choose a date<input required type="date" min={new Date().toLocaleDateString('en-CA')} value={bookingDate} onChange={event => setBookingDate(event.target.value)}/></label><label>Available time<select required value={bookingSlot} onChange={event => setBookingSlot(event.target.value)} disabled={!bookingDate || slotsBusy || !bookingSlots.length}><option value="">{slotsBusy ? 'Loading times…' : bookingSlots.length ? 'Select a time' : bookingDate ? 'No times available' : 'Choose a date first'}</option>{bookingSlots.map(slot => <option key={slot.startAt} value={slot.startAt}>{new Date(slot.startAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}</option>)}</select></label><button className="book-button" disabled={bookingBusy || !bookingSlot}>{bookingBusy ? 'Booking…' : 'Continue to booking'}</button></> : <><p>This post does not have a bookable service attached yet.</p><button type="button" className="outline-button" onClick={() => setShowBooking(false)}>Back</button></>}</form> : <div className="dialog-actions"><button className="outline-button" onClick={() => { setVendorProfile(detail); setDetail(null); }}>View Profile</button><button className="book-button" onClick={() => { if (!detail.serviceId || !detail.vendorId) { setShowBooking(true); return; } setBookingDate(''); setShowBooking(true); }}>Book Appointment</button></div>}
+        <h2>{detail.title}</h2><p className="dialog-description">{detail.description}</p><div className="dialog-service"><span>{detail.service}</span><b>{detail.price}</b></div><div className="dialog-social"><button onClick={() => toggleLike(detail.id)}><Icon name="heart" size={18}/>{detail.likes + (liked.includes(detail.id) ? 1 : 0)} likes</button><span>{detail.comments} comments</span><button aria-label={saved.includes(detail.id) ? 'Remove saved post' : 'Save post'} onClick={() => toggleSave(detail.id)}><Icon name="bookmark" size={17}/></button></div>
+        {showBooking ? <form className="booking-form" onSubmit={submitBooking}>{detail.serviceId && detail.vendorId ? <><label>Choose a date<input required type="date" min={new Date().toLocaleDateString('en-CA')} value={bookingDate} onChange={event => setBookingDate(event.target.value)}/></label><label>Available time<select required value={bookingSlot} onChange={event => setBookingSlot(event.target.value)} disabled={!bookingDate || slotsBusy || !bookingSlots.length}><option value="">{slotsBusy ? 'Loading times…' : bookingSlots.length ? 'Select a time' : bookingDate ? 'No times available' : 'Choose a date first'}</option>{bookingSlots.map(slot => <option key={slot.startAt} value={slot.startAt}>{new Date(slot.startAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}</option>)}</select></label><button className="book-button" disabled={bookingBusy || !bookingSlot}>{bookingBusy ? 'Booking…' : 'Continue to booking'}</button></> : <><p>This post does not have a bookable service attached yet.</p><button type="button" className="outline-button" onClick={() => setShowBooking(false)}>Back</button></>}</form> : <div className="dialog-actions"><button className="outline-button" onClick={() => { const vendorPath = detail.vendorSlug || detail.vendorId; if (vendorPath) window.location.assign(`/vendors/${encodeURIComponent(vendorPath)}`); else setNotice('This professional profile is not available yet.'); }}>View Profile</button><button className="book-button" onClick={() => { if (!detail.serviceId || !detail.vendorId) { setShowBooking(true); return; } setBookingDate(''); setShowBooking(true); }}>Book Appointment</button></div>}
       </div>
     </section></div>}
 
-    {vendorProfile && <div className="dialog-scrim" role="presentation" onClick={() => setVendorProfile(null)}><section className="vendor-dialog" role="dialog" aria-modal="true" aria-label={`${vendorProfile.vendor} profile`} onClick={event => event.stopPropagation()}><button className="dialog-close" aria-label="Close profile" onClick={() => setVendorProfile(null)}><Icon name="close"/></button><div className="vendor-profile-head"><span className="vendor-avatar large">{vendorProfile.vendor.slice(0,1)}</span><p className="eyebrow">Beauty professional</p><h2>{vendorProfile.vendor}</h2><span className="vendor-location"><Icon name="pin" size={15}/>{vendorProfile.location}</span><p>Trusted local artist sharing thoughtful, detail-led beauty work.</p></div><div className="vendor-profile-service"><div><b>{vendorProfile.service}</b><span>{vendorProfile.title}</span></div><strong>{vendorProfile.price}</strong></div><div className="vendor-profile-actions"><button className="outline-button" onClick={() => { setVendorProfile(null); setPage('messages'); }}>Message</button><button className="book-button" onClick={() => { setDetail(vendorProfile); setVendorProfile(null); setShowBooking(true); }}>Book Appointment</button></div></section></div>}
-
     {showCreate && <div className="dialog-scrim" role="presentation" onClick={() => setShowCreate(false)}><form className="create-dialog" role="dialog" aria-modal="true" aria-label="Create a post" onSubmit={createPost} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close create post" onClick={() => setShowCreate(false)}><Icon name="close"/></button><p className="eyebrow">Share your work</p><h2>Create a post</h2><label className="upload-preview">{newImage ? <img src={newImage} alt="Selected upload preview"/> : <><Icon name="plus" size={30}/><span>Add a photo of your work</span></>}<input ref={fileRef} type="file" accept="image/*" onChange={onImage}/></label><label>Style or service name<input required value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="e.g. Soft boho braids"/></label><label>Category<select value={newCategory} onChange={event => setNewCategory(event.target.value)}>{categories.slice(1).map(item => <option key={item}>{item}</option>)}</select></label><button className="book-button create-submit" disabled={creating}>{creating ? 'Publishing…' : 'Publish post'}</button></form></div>}
 
-    {showAuth && <div className="dialog-scrim" role="presentation" onClick={() => setShowAuth(false)}><form className="create-dialog auth-dialog" role="dialog" aria-modal="true" aria-label={authMode === 'sign-in' ? 'Sign in' : 'Create account'} onSubmit={submitAuth} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close sign in" onClick={() => setShowAuth(false)}><Icon name="close"/></button><p className="eyebrow">Welcome to Blook</p><h2>{authMode === 'sign-in' ? 'Sign in' : 'Create your account'}</h2>{authMode === 'sign-up' && <><label>Your name<input required value={authName} onChange={event => setAuthName(event.target.value)}/></label><label>Username<input required value={authUsername} onChange={event => setAuthUsername(event.target.value)} minLength={3}/></label></>}<label>Email<input required type="email" value={authEmail} onChange={event => setAuthEmail(event.target.value)}/></label><label>Password<input required type="password" value={authPassword} onChange={event => setAuthPassword(event.target.value)} minLength={8}/></label><button className="book-button create-submit" disabled={authBusy}>{authBusy ? 'Please wait…' : authMode === 'sign-in' ? 'Sign in' : 'Create account'}</button><button type="button" className="auth-toggle" onClick={() => setAuthMode(authMode === 'sign-in' ? 'sign-up' : 'sign-in')}>{authMode === 'sign-in' ? 'New to Blook? Create an account' : 'Already have an account? Sign in'}</button></form></div>}
+    {showGooglePrompt && <div className="dialog-scrim auth-prompt-scrim" role="presentation" onClick={() => { setShowGooglePrompt(false); sessionStorage.setItem('blook-auth-prompt-dismissed', '1'); }}><section className="google-prompt" role="dialog" aria-modal="true" aria-label="Continue to Blook" onClick={event => event.stopPropagation()}><button className="dialog-close" aria-label="Close sign-in prompt" onClick={() => { setShowGooglePrompt(false); sessionStorage.setItem('blook-auth-prompt-dismissed', '1'); }}><Icon name="close"/></button><img className="prompt-logo" src="/blook.png" alt="Blook"/><p className="eyebrow">Your next look starts here</p><h2>Save your favourites and book beauty services</h2><p>Continue with your Google account to get started.</p><button className="google-sign-in" onClick={continueWithGoogle} disabled={googleBusy}><span className="google-mark">G</span>{googleBusy ? 'Connecting…' : 'Continue with Google'}</button><a href="/auth?mode=sign-in" className="prompt-email-link">Sign in or create an account with email</a></section></div>}
 
     {notice && <div className="app-toast" role="status">{notice}<button aria-label="Dismiss" onClick={() => setNotice('')}>×</button></div>}
   </main>;

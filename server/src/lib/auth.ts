@@ -4,14 +4,15 @@ import { prisma } from "./prisma";
 import { env } from "./env";
 
 if (!env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set (at least 32 characters)");
+const emailVerificationEnabled = Boolean(env.RESEND_API_KEY);
 export const auth = betterAuth({
   appName: "Blook",
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: prismaAdapter(prisma, { provider: "postgresql" }),
   trustedOrigins: [env.FRONTEND_URL, ...env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean)],
-  emailAndPassword: { enabled: true, requireEmailVerification: true, sendResetPassword: async ({ user, url }) => sendAuthEmail(user.email, "Reset your Blook password", url) },
-  emailVerification: { sendOnSignUp: true, autoSignInAfterVerification: true, sendVerificationEmail: async ({ user, url }) => sendAuthEmail(user.email, "Verify your Blook email", url) },
+  emailAndPassword: { enabled: true, requireEmailVerification: emailVerificationEnabled, sendResetPassword: async ({ user, url }) => sendAuthEmail(user.email, "Reset your Blook password", url) },
+  emailVerification: { sendOnSignUp: emailVerificationEnabled, autoSignInAfterVerification: true, sendVerificationEmail: async ({ user, url }) => sendAuthEmail(user.email, "Verify your Blook email", url) },
   socialProviders: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {},
   user: { additionalFields: { username: { type: "string", required: true, input: true }, role: { type: "string", required: false, defaultValue: "CUSTOMER", input: false }, phoneNumber: { type: "string", required: false, input: true }, bio: { type: "string", required: false, input: true } } },
   advanced: { useSecureCookies: env.NODE_ENV === "production", crossSubDomainCookies: { enabled: env.NODE_ENV === "production", domain: new URL(env.BETTER_AUTH_URL).hostname.split(".").slice(-2).join(".") } },
