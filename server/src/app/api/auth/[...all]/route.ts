@@ -1,20 +1,35 @@
 import { auth } from "@/lib/auth";
+import { requestSignupCode, resendSignupCode, verifySignupCode } from "@/lib/signup-verification";
 import { toNextJsHandler } from "better-auth/next-js";
 import { NextResponse } from "next/server";
-import { requestSignupCode, resendSignupCode, verifySignupCode } from "@/lib/signup-verification";
+
 export const runtime = "nodejs";
 const handlers = toNextJsHandler(auth);
 
-async function withDiagnostic(handler: (request: Request) => Promise<Response>, request: Request) {
+async function withDiagnostic(
+  handler: (request: Request) => Promise<Response>,
+  request: Request
+) {
   try {
     const response = await handler(request);
     if (response.status < 500) return response;
 
-    const body = await response.clone().text().catch(() => "");
+    const body = await response
+      .clone()
+      .text()
+      .catch(() => "");
     try {
-      const payload = JSON.parse(body) as { message?: unknown; error?: { message?: unknown } };
+      const payload = JSON.parse(body) as {
+        message?: unknown;
+        error?: { message?: unknown };
+      };
       const message = payload.message ?? payload.error?.message;
-      if (typeof message === "string" && message.trim() && !/^(internal server error|server error)$/i.test(message.trim())) return response;
+      if (
+        typeof message === "string" &&
+        message.trim() &&
+        !/^(internal server error|server error)$/i.test(message.trim())
+      )
+        return response;
     } catch {
       // Replace an empty or non-JSON server error below with a safe diagnostic.
     }
@@ -24,16 +39,23 @@ async function withDiagnostic(handler: (request: Request) => Promise<Response>, 
     const message = isSignUp
       ? "Account creation failed because the backend database may not be initialized. Deploy the Prisma migrations, then retry. If the database is initialized, check the backend logs and email verification settings."
       : "The authentication server failed to process this request. Check the backend Vercel runtime logs and database connection.";
-    return NextResponse.json({ success: false, error: { code: "AUTH_SERVER_ERROR", message } }, { status: response.status, headers: response.headers });
+    return NextResponse.json(
+      { success: false, error: { code: "AUTH_SERVER_ERROR", message } },
+      { status: response.status, headers: response.headers }
+    );
   } catch (error) {
     console.error("Authentication route failed", error);
-    return NextResponse.json({
-      success: false,
-      error: {
-        code: "AUTH_SERVER_ERROR",
-        message: "The authentication server failed before it could process this request. Check the backend Vercel runtime logs and database connection.",
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: "AUTH_SERVER_ERROR",
+          message:
+            "The authentication server failed before it could process this request. Check the backend Vercel runtime logs and database connection.",
+        },
       },
-    }, { status: 500 });
+      { status: 500 }
+    );
   }
 }
 
@@ -44,7 +66,10 @@ export const POST = (request: Request) => {
   if (pathname.endsWith("/register/resend-code")) return resendSignupCode(request);
   if (pathname.endsWith("/register/verify-code")) return verifySignupCode(request);
   if (pathname.endsWith("/sign-up/email")) {
-    return NextResponse.json({ message: "Verify your email before creating an account." }, { status: 403 });
+    return NextResponse.json(
+      { message: "Verify your email before creating an account." },
+      { status: 403 }
+    );
   }
   return withDiagnostic(handlers.POST, request);
 };
