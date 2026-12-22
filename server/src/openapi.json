@@ -1,71 +1,626 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "Blook API", "version": "1.0.0", "description": "REST API for beauty discovery, vendor marketplace, bookings and deposits. Authentication uses Better Auth session cookies at /api/auth." },
+  "info": {
+    "title": "Blook API",
+    "version": "1.0.0",
+    "description": "REST API for beauty discovery, vendor marketplace, bookings and deposits. Authentication uses Better Auth session cookies at /api/auth."
+  },
   "servers": [{ "url": "/api" }],
   "components": {
-    "securitySchemes": { "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "better-auth.session_token" } },
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "better-auth.session_token"
+      }
+    },
     "schemas": {
-      "Success": { "type": "object", "required": ["success", "data"], "properties": { "success": { "const": true }, "data": {}, "meta": { "type": "object" } } },
-      "Error": { "type": "object", "required": ["success", "error"], "properties": { "success": { "const": false }, "error": { "type": "object", "required": ["code", "message"], "properties": { "code": { "type": "string" }, "message": { "type": "string" }, "details": {} } } } },
-      "BookingHold": { "type": "object", "required": ["serviceId", "startAt"], "properties": { "serviceId": { "type": "string" }, "staffId": { "type": "string" }, "locationId": { "type": "string" }, "startAt": { "type": "string", "format": "date-time" } } },
-      "Review": { "type": "object", "required": ["bookingId", "rating"], "properties": { "bookingId": { "type": "string" }, "rating": { "type": "integer", "minimum": 1, "maximum": 5 }, "comment": { "type": "string", "maxLength": 3000 } } }
+      "Success": {
+        "type": "object",
+        "required": ["success", "data"],
+        "properties": {
+          "success": { "const": true },
+          "data": {},
+          "meta": { "type": "object" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["success", "error"],
+        "properties": {
+          "success": { "const": false },
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "details": {}
+            }
+          }
+        }
+      },
+      "BookingHold": {
+        "type": "object",
+        "required": ["serviceId", "startAt"],
+        "properties": {
+          "serviceId": { "type": "string" },
+          "staffId": { "type": "string" },
+          "locationId": { "type": "string" },
+          "startAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Review": {
+        "type": "object",
+        "required": ["bookingId", "rating"],
+        "properties": {
+          "bookingId": { "type": "string" },
+          "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "comment": { "type": "string", "maxLength": 3000 }
+        }
+      }
     }
   },
   "paths": {
-    "/health": { "get": { "summary": "Health and database readiness", "responses": { "200": { "description": "Ready" }, "503": { "description": "Database unavailable" } } } },
-    "/auth/sign-up/email": { "post": { "summary": "Register", "responses": { "200": { "description": "Session created" } } } },
-    "/auth/sign-in/email": { "post": { "summary": "Sign in", "responses": { "200": { "description": "Session created" } } } },
-    "/auth/sign-out": { "post": { "summary": "Sign out", "responses": { "200": { "description": "Signed out" } } } },
-    "/v1/users/me": { "get": { "security": [{ "sessionCookie": [] }], "summary": "Get current profile", "responses": { "200": { "description": "Profile" }, "401": { "description": "Unauthenticated" } } }, "patch": { "security": [{ "sessionCookie": [] }], "summary": "Update current profile", "responses": { "200": { "description": "Updated" } } } },
-    "/v1/vendors": { "get": { "summary": "Search vendors", "parameters": [{ "name": "q", "in": "query", "schema": { "type": "string" } }, { "name": "city", "in": "query", "schema": { "type": "string" } }, { "name": "category", "in": "query", "schema": { "type": "string" } }, { "name": "sort", "in": "query", "schema": { "enum": ["newest", "rating", "popular"] } }], "responses": { "200": { "description": "Vendor page" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Create vendor profile", "responses": { "201": { "description": "Created" } } } },
-    "/v1/vendors/me": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Create vendor profile", "responses": { "201": { "description": "Created" } } } },
-    "/v1/vendors/{id}": { "get": { "summary": "Get public vendor profile", "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }], "responses": { "200": { "description": "Vendor" }, "404": { "description": "Not found" } } }, "patch": { "security": [{ "sessionCookie": [] }], "summary": "Update owned vendor profile", "responses": { "200": { "description": "Updated" }, "403": { "description": "Forbidden" } } } },
-    "/v1/vendors/{id}/services": { "get": { "summary": "List vendor services", "responses": { "200": { "description": "Services" } } } },
-    "/v1/vendors/{id}/posts": { "get": { "summary": "List vendor portfolio posts", "responses": { "200": { "description": "Posts" } } } },
-    "/v1/vendors/{id}/reviews": { "get": { "summary": "List vendor reviews", "responses": { "200": { "description": "Reviews" } } } },
-    "/v1/vendors/{id}/locations": { "get": { "summary": "List active vendor locations", "responses": { "200": { "description": "Locations" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Create location for owned vendor", "responses": { "201": { "description": "Created" } } } },
-    "/v1/vendors/{id}/availability": { "get": { "summary": "Get vendor working hours", "responses": { "200": { "description": "Hours and exceptions" } } }, "put": { "security": [{ "sessionCookie": [] }], "summary": "Replace vendor working hours", "responses": { "200": { "description": "Updated" } } } },
-    "/v1/vendors/{id}/availability/exceptions": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Set a day closure or special opening hours", "responses": { "201": { "description": "Created" } } } },
-    "/v1/availability/exceptions/{id}": { "delete": { "security": [{ "sessionCookie": [] }], "summary": "Delete own availability exception", "responses": { "200": { "description": "Deleted" } } } },
-    "/v1/vendors/{id}/bookings": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List bookings for owned vendor", "responses": { "200": { "description": "Booking page" }, "403": { "description": "Forbidden" } } } },
-    "/v1/locations/{id}": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Update owned location", "responses": { "200": { "description": "Updated" } } }, "delete": { "security": [{ "sessionCookie": [] }], "summary": "Delete owned location", "responses": { "200": { "description": "Deleted" } } } },
-    "/v1/services": { "get": { "summary": "Search services", "responses": { "200": { "description": "Service page" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Create service", "responses": { "201": { "description": "Created" } } } },
-    "/v1/services/{id}": { "get": { "summary": "Get a service", "responses": { "200": { "description": "Service" } } }, "patch": { "security": [{ "sessionCookie": [] }], "summary": "Update owned service", "responses": { "200": { "description": "Updated" } } }, "delete": { "security": [{ "sessionCookie": [] }], "summary": "Deactivate owned service", "responses": { "200": { "description": "Deactivated" } } } },
-    "/v1/categories": { "get": { "summary": "List categories", "responses": { "200": { "description": "Categories" } } } },
-    "/v1/categories/{slug}": { "get": { "summary": "Get category and subcategories", "responses": { "200": { "description": "Category" } } } },
-    "/v1/feed": { "get": { "summary": "Browse published work", "responses": { "200": { "description": "Feed page" } } } },
-    "/v1/posts": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Publish a post and its media metadata", "responses": { "201": { "description": "Created" } } } },
-    "/v1/posts/{id}": { "get": { "summary": "Get published post", "responses": { "200": { "description": "Post" } } }, "patch": { "security": [{ "sessionCookie": [] }], "summary": "Update owned post", "responses": { "200": { "description": "Updated" } } }, "delete": { "security": [{ "sessionCookie": [] }], "summary": "Archive owned post", "responses": { "200": { "description": "Archived" } } } },
-    "/v1/posts/{id}/like": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Like post", "responses": { "200": { "description": "Like state" } } }, "delete": { "security": [{ "sessionCookie": [] }], "summary": "Remove post like", "responses": { "200": { "description": "Unliked" } } } },
-    "/v1/posts/{id}/save": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Save post", "responses": { "200": { "description": "Save state" } } }, "delete": { "security": [{ "sessionCookie": [] }], "summary": "Remove saved post", "responses": { "200": { "description": "Unsaved" } } } },
-    "/v1/posts/{id}/comments": { "get": { "summary": "List comments", "responses": { "200": { "description": "Comment page" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Create comment", "responses": { "201": { "description": "Created" } } } },
-    "/v1/comments/{id}/replies": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Reply to a comment", "responses": { "201": { "description": "Created" } } } },
-    "/v1/follows/{vendorId}": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Follow vendor", "responses": { "201": { "description": "Following" } } }, "delete": { "security": [{ "sessionCookie": [] }], "summary": "Unfollow vendor", "responses": { "200": { "description": "Unfollowed" } } } },
-    "/v1/availability/slots": { "get": { "summary": "Get open slots", "parameters": [{ "name": "vendorId", "in": "query", "required": true, "schema": { "type": "string" } }, { "name": "serviceId", "in": "query", "required": true, "schema": { "type": "string" } }, { "name": "date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" } }], "responses": { "200": { "description": "Available slots" } } } },
-    "/v1/bookings/availability": { "get": { "summary": "Get open booking slots", "responses": { "200": { "description": "Available slots" } } } },
-    "/v1/bookings/hold": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Hold an appointment slot for five minutes", "responses": { "201": { "description": "Hold created" }, "409": { "description": "Slot unavailable" } } } },
-    "/v1/bookings/holds": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Temporarily hold an appointment slot", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BookingHold" } } } }, "responses": { "201": { "description": "Hold created" }, "409": { "description": "Slot unavailable" } } } },
-    "/v1/bookings": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List my bookings", "responses": { "200": { "description": "Booking page" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Create booking from a valid hold", "responses": { "201": { "description": "Created" }, "409": { "description": "Hold expired" } } } },
-    "/v1/bookings/{id}": { "get": { "security": [{ "sessionCookie": [] }], "summary": "Get an owned booking", "responses": { "200": { "description": "Booking" }, "404": { "description": "Not found" } } } },
-    "/v1/bookings/{id}/cancel": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Cancel an owned booking", "responses": { "200": { "description": "Cancelled" } } } },
-    "/v1/bookings/{id}/complete": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Complete an owned vendor booking", "responses": { "200": { "description": "Completed" } } } },
-    "/v1/payments/initialize": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Initialize Paystack deposit from database amount", "responses": { "201": { "description": "Checkout URL" } } } },
-    "/v1/payments/verify": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Verify Paystack payment", "responses": { "200": { "description": "Verified status" } } } },
-    "/v1/payments/refund": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Create an administrator-authorized partial or full Paystack refund", "responses": { "202": { "description": "Refund accepted by Paystack" }, "403": { "description": "Administrator role required" } } } },
-    "/v1/reviews": { "get": { "summary": "List vendor reviews", "responses": { "200": { "description": "Reviews" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Review a completed booking", "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Review" } } } }, "responses": { "201": { "description": "Review created" }, "403": { "description": "Completed booking required" } } } },
-    "/v1/reviews/{id}": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Update own review", "responses": { "200": { "description": "Updated" } } } },
-    "/v1/conversations": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List conversations", "responses": { "200": { "description": "Conversation page" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Start conversation with a message", "responses": { "201": { "description": "Conversation created" } } } },
-    "/v1/conversations/{id}/messages": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List conversation messages", "responses": { "200": { "description": "Message page" } } }, "post": { "security": [{ "sessionCookie": [] }], "summary": "Send a message to a conversation member", "responses": { "201": { "description": "Created" } } } },
-    "/v1/notifications": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List notifications", "responses": { "200": { "description": "Notification page" } } } },
-    "/v1/notifications/{id}/read": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Mark a notification read", "responses": { "200": { "description": "Read" } } } },
-    "/v1/notifications/read-all": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Mark all notifications read", "responses": { "200": { "description": "Read" } } } },
-    "/v1/reports": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Report content or account", "responses": { "201": { "description": "Report created" } } } },
-    "/v1/uploads/sign": { "post": { "security": [{ "sessionCookie": [] }], "summary": "Create a short-lived R2 direct upload URL", "responses": { "201": { "description": "Signed upload URL" }, "422": { "description": "Unsupported type or size" } } } },
-    "/v1/admin/vendors": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List vendors for review", "responses": { "200": { "description": "Vendor page" }, "403": { "description": "Forbidden" } } } },
-    "/v1/admin/vendors/{id}": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Approve or reject a vendor", "responses": { "200": { "description": "Updated" } } } },
-    "/v1/admin/reports": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List abuse reports", "responses": { "200": { "description": "Report page" } } } },
-    "/v1/admin/reports/{id}": { "patch": { "security": [{ "sessionCookie": [] }], "summary": "Resolve or dismiss a report", "responses": { "200": { "description": "Updated" } } } },
-    "/v1/admin/settings": { "get": { "security": [{ "sessionCookie": [] }], "summary": "List platform settings", "responses": { "200": { "description": "Settings" } } }, "put": { "security": [{ "sessionCookie": [] }], "summary": "Set a platform setting such as platformCommissionPercent", "responses": { "200": { "description": "Setting" } } } },
-    "/v1/admin/analytics": { "get": { "security": [{ "sessionCookie": [] }], "summary": "Admin overview counts", "responses": { "200": { "description": "Analytics" }, "403": { "description": "Forbidden" } } } }
+    "/health": {
+      "get": {
+        "summary": "Health and database readiness",
+        "responses": {
+          "200": { "description": "Ready" },
+          "503": { "description": "Database unavailable" }
+        }
+      }
+    },
+    "/auth/sign-up/email": {
+      "post": {
+        "summary": "Register",
+        "responses": { "200": { "description": "Session created" } }
+      }
+    },
+    "/auth/sign-in/email": {
+      "post": {
+        "summary": "Sign in",
+        "responses": { "200": { "description": "Session created" } }
+      }
+    },
+    "/auth/sign-out": {
+      "post": {
+        "summary": "Sign out",
+        "responses": { "200": { "description": "Signed out" } }
+      }
+    },
+    "/v1/users/me": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Get current profile",
+        "responses": {
+          "200": { "description": "Profile" },
+          "401": { "description": "Unauthenticated" }
+        }
+      },
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Update current profile",
+        "responses": { "200": { "description": "Updated" } }
+      }
+    },
+    "/v1/vendors": {
+      "get": {
+        "summary": "Search vendors",
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "city", "in": "query", "schema": { "type": "string" } },
+          { "name": "category", "in": "query", "schema": { "type": "string" } },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": { "enum": ["newest", "rating", "popular"] }
+          }
+        ],
+        "responses": { "200": { "description": "Vendor page" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create vendor profile",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/vendors/me": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create vendor profile",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/vendors/{id}": {
+      "get": {
+        "summary": "Get public vendor profile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Vendor" },
+          "404": { "description": "Not found" }
+        }
+      },
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Update owned vendor profile",
+        "responses": {
+          "200": { "description": "Updated" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    },
+    "/v1/vendors/{id}/services": {
+      "get": {
+        "summary": "List vendor services",
+        "responses": { "200": { "description": "Services" } }
+      }
+    },
+    "/v1/vendors/{id}/posts": {
+      "get": {
+        "summary": "List vendor portfolio posts",
+        "responses": { "200": { "description": "Posts" } }
+      }
+    },
+    "/v1/vendors/{id}/reviews": {
+      "get": {
+        "summary": "List vendor reviews",
+        "responses": { "200": { "description": "Reviews" } }
+      }
+    },
+    "/v1/vendors/{id}/locations": {
+      "get": {
+        "summary": "List active vendor locations",
+        "responses": { "200": { "description": "Locations" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create location for owned vendor",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/vendors/{id}/availability": {
+      "get": {
+        "summary": "Get vendor working hours",
+        "responses": { "200": { "description": "Hours and exceptions" } }
+      },
+      "put": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Replace vendor working hours",
+        "responses": { "200": { "description": "Updated" } }
+      }
+    },
+    "/v1/vendors/{id}/availability/exceptions": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Set a day closure or special opening hours",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/availability/exceptions/{id}": {
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Delete own availability exception",
+        "responses": { "200": { "description": "Deleted" } }
+      }
+    },
+    "/v1/vendors/{id}/bookings": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List bookings for owned vendor",
+        "responses": {
+          "200": { "description": "Booking page" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    },
+    "/v1/locations/{id}": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Update owned location",
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Delete owned location",
+        "responses": { "200": { "description": "Deleted" } }
+      }
+    },
+    "/v1/services": {
+      "get": {
+        "summary": "Search services",
+        "responses": { "200": { "description": "Service page" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create service",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/services/{id}": {
+      "get": {
+        "summary": "Get a service",
+        "responses": { "200": { "description": "Service" } }
+      },
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Update owned service",
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Deactivate owned service",
+        "responses": { "200": { "description": "Deactivated" } }
+      }
+    },
+    "/v1/categories": {
+      "get": {
+        "summary": "List categories",
+        "responses": { "200": { "description": "Categories" } }
+      }
+    },
+    "/v1/categories/{slug}": {
+      "get": {
+        "summary": "Get category and subcategories",
+        "responses": { "200": { "description": "Category" } }
+      }
+    },
+    "/v1/feed": {
+      "get": {
+        "summary": "Browse published work",
+        "responses": { "200": { "description": "Feed page" } }
+      }
+    },
+    "/v1/posts": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Publish a post and its media metadata",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/posts/{id}": {
+      "get": {
+        "summary": "Get published post",
+        "responses": { "200": { "description": "Post" } }
+      },
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Update owned post",
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Archive owned post",
+        "responses": { "200": { "description": "Archived" } }
+      }
+    },
+    "/v1/posts/{id}/like": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Like post",
+        "responses": { "200": { "description": "Like state" } }
+      },
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Remove post like",
+        "responses": { "200": { "description": "Unliked" } }
+      }
+    },
+    "/v1/posts/{id}/save": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Save post",
+        "responses": { "200": { "description": "Save state" } }
+      },
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Remove saved post",
+        "responses": { "200": { "description": "Unsaved" } }
+      }
+    },
+    "/v1/posts/{id}/comments": {
+      "get": {
+        "summary": "List comments",
+        "responses": { "200": { "description": "Comment page" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create comment",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/comments/{id}/replies": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Reply to a comment",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/follows/{vendorId}": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Follow vendor",
+        "responses": { "201": { "description": "Following" } }
+      },
+      "delete": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Unfollow vendor",
+        "responses": { "200": { "description": "Unfollowed" } }
+      }
+    },
+    "/v1/availability/slots": {
+      "get": {
+        "summary": "Get open slots",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "serviceId",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string", "format": "date" }
+          }
+        ],
+        "responses": { "200": { "description": "Available slots" } }
+      }
+    },
+    "/v1/bookings/availability": {
+      "get": {
+        "summary": "Get open booking slots",
+        "responses": { "200": { "description": "Available slots" } }
+      }
+    },
+    "/v1/bookings/hold": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Hold an appointment slot for five minutes",
+        "responses": {
+          "201": { "description": "Hold created" },
+          "409": { "description": "Slot unavailable" }
+        }
+      }
+    },
+    "/v1/bookings/holds": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Temporarily hold an appointment slot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BookingHold" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Hold created" },
+          "409": { "description": "Slot unavailable" }
+        }
+      }
+    },
+    "/v1/bookings": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List my bookings",
+        "responses": { "200": { "description": "Booking page" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create booking from a valid hold",
+        "responses": {
+          "201": { "description": "Created" },
+          "409": { "description": "Hold expired" }
+        }
+      }
+    },
+    "/v1/bookings/{id}": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Get an owned booking",
+        "responses": {
+          "200": { "description": "Booking" },
+          "404": { "description": "Not found" }
+        }
+      }
+    },
+    "/v1/bookings/{id}/cancel": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Cancel an owned booking",
+        "responses": { "200": { "description": "Cancelled" } }
+      }
+    },
+    "/v1/bookings/{id}/complete": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Complete an owned vendor booking",
+        "responses": { "200": { "description": "Completed" } }
+      }
+    },
+    "/v1/payments/initialize": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Initialize Paystack deposit from database amount",
+        "responses": { "201": { "description": "Checkout URL" } }
+      }
+    },
+    "/v1/payments/verify": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Verify Paystack payment",
+        "responses": { "200": { "description": "Verified status" } }
+      }
+    },
+    "/v1/payments/refund": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create an administrator-authorized partial or full Paystack refund",
+        "responses": {
+          "202": { "description": "Refund accepted by Paystack" },
+          "403": { "description": "Administrator role required" }
+        }
+      }
+    },
+    "/v1/reviews": {
+      "get": {
+        "summary": "List vendor reviews",
+        "responses": { "200": { "description": "Reviews" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Review a completed booking",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Review" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Review created" },
+          "403": { "description": "Completed booking required" }
+        }
+      }
+    },
+    "/v1/reviews/{id}": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Update own review",
+        "responses": { "200": { "description": "Updated" } }
+      }
+    },
+    "/v1/conversations": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List conversations",
+        "responses": { "200": { "description": "Conversation page" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Start conversation with a message",
+        "responses": { "201": { "description": "Conversation created" } }
+      }
+    },
+    "/v1/conversations/{id}/messages": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List conversation messages",
+        "responses": { "200": { "description": "Message page" } }
+      },
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Send a message to a conversation member",
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/v1/notifications": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List notifications",
+        "responses": { "200": { "description": "Notification page" } }
+      }
+    },
+    "/v1/notifications/{id}/read": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Mark a notification read",
+        "responses": { "200": { "description": "Read" } }
+      }
+    },
+    "/v1/notifications/read-all": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Mark all notifications read",
+        "responses": { "200": { "description": "Read" } }
+      }
+    },
+    "/v1/reports": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Report content or account",
+        "responses": { "201": { "description": "Report created" } }
+      }
+    },
+    "/v1/uploads/sign": {
+      "post": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Create a short-lived R2 direct upload URL",
+        "responses": {
+          "201": { "description": "Signed upload URL" },
+          "422": { "description": "Unsupported type or size" }
+        }
+      }
+    },
+    "/v1/admin/vendors": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List vendors for review",
+        "responses": {
+          "200": { "description": "Vendor page" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    },
+    "/v1/admin/vendors/{id}": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Approve or reject a vendor",
+        "responses": { "200": { "description": "Updated" } }
+      }
+    },
+    "/v1/admin/reports": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List abuse reports",
+        "responses": { "200": { "description": "Report page" } }
+      }
+    },
+    "/v1/admin/reports/{id}": {
+      "patch": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Resolve or dismiss a report",
+        "responses": { "200": { "description": "Updated" } }
+      }
+    },
+    "/v1/admin/settings": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "List platform settings",
+        "responses": { "200": { "description": "Settings" } }
+      },
+      "put": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Set a platform setting such as platformCommissionPercent",
+        "responses": { "200": { "description": "Setting" } }
+      }
+    },
+    "/v1/admin/analytics": {
+      "get": {
+        "security": [{ "sessionCookie": [] }],
+        "summary": "Admin overview counts",
+        "responses": {
+          "200": { "description": "Analytics" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    }
   }
 }

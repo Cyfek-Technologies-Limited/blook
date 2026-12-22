@@ -37,13 +37,19 @@ const expectedTables = [
 ];
 
 const databaseUrl =
-  process.env.DIRECT_URL ?? process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
+  process.env.DIRECT_URL ??
+  process.env.DATABASE_URL_UNPOOLED ??
+  process.env.DATABASE_URL;
 
 if (!databaseUrl) {
-  throw new Error("A database connection URL is required to recover Prisma migration state.");
+  throw new Error(
+    "A database connection URL is required to recover Prisma migration state."
+  );
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaNeon({ connectionString: databaseUrl }) });
+const prisma = new PrismaClient({
+  adapter: new PrismaNeon({ connectionString: databaseUrl }),
+});
 
 async function recoverFailedMigration() {
   const migrationTable = await prisma.$queryRaw<Array<{ exists: boolean }>>`
@@ -73,29 +79,40 @@ async function recoverFailedMigration() {
   const tables = await Promise.all(
     expectedTables.map(async (name) => {
       const [result] = await prisma.$queryRaw<Array<{ exists: boolean }>>`
-        SELECT to_regclass(format('%I.%I', 'public', ${name})) IS NOT NULL AS exists
-      `;
+      SELECT to_regclass(format('%I.%I', 'public', ${name}::text)) IS NOT NULL AS exists
+    `;
       return { name, exists: Boolean(result?.exists) };
-    }),
+    })
   );
 
-  const missingTables = tables.filter((table) => !table.exists).map((table) => table.name);
+  const missingTables = tables
+    .filter((table) => !table.exists)
+    .map((table) => table.name);
   const usernameIndex = await prisma.$queryRaw<Array<{ exists: boolean }>>`
     SELECT to_regclass('public."User_username_key"') IS NOT NULL AS exists
   `;
 
   if (missingTables.length > 0 || !usernameIndex[0]?.exists) {
     throw new Error(
-      `The failed initial migration is incomplete (missing tables: ${missingTables.join(", ") || "none"}). ` +
-        "Refusing to mark it as applied.",
+      `The failed initial migration is incomplete (missing tables: ${
+        missingTables.join(", ") || "none"
+      }). ` + "Refusing to mark it as applied."
     );
   }
 
-  console.info(`Reconciling the completed ${migrationName} migration after its duplicate-index failure.`);
+  console.info(
+    `Reconciling the completed ${migrationName} migration after its duplicate-index failure.`
+  );
   execFileSync(
     process.execPath,
-    ["node_modules/prisma/build/index.js", "migrate", "resolve", "--applied", migrationName],
-    { stdio: "inherit", env: process.env },
+    [
+      "node_modules/prisma/build/index.js",
+      "migrate",
+      "resolve",
+      "--applied",
+      migrationName,
+    ],
+    { stdio: "inherit", env: process.env }
   );
 }
 
