@@ -108,7 +108,7 @@ export default function Home() {
   const [creating, setCreating] = useState(false);
   const [showGooglePrompt, setShowGooglePrompt] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [hasSession, setHasSession] = useState(false);
+  const [hasSession, setHasSession] = useState<boolean | null>(null);
   const [bookingDate, setBookingDate] = useState('');
   const [bookingSlots, setBookingSlots] = useState<Slot[]>([]);
   const [bookingSlot, setBookingSlot] = useState('');
@@ -132,6 +132,24 @@ export default function Home() {
     setNotice(message);
     const returnTo = `${window.location.pathname}${window.location.search}`;
     window.location.assign(`/auth?mode=sign-in&returnTo=${encodeURIComponent(returnTo)}`);
+  };
+
+  const ensureSignedIn = async (message: string) => {
+    if (hasSession) return true;
+    try {
+      const response = await fetch('/api/auth/get-session', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Session check failed');
+      const result = await response.json().catch(() => null) as { user?: unknown; session?: unknown } | null;
+      if (result?.user || result?.session) {
+        setHasSession(true);
+        return true;
+      }
+      requireSignedIn(message);
+      return false;
+    } catch {
+      setNotice('Could not check your sign-in status. Please try again.');
+      return false;
+    }
   };
 
   const continueWithGoogle = async () => {
@@ -192,6 +210,7 @@ export default function Home() {
       })
       .catch(() => {
         if (cancelled) return;
+        setHasSession(false);
         timer = window.setTimeout(() => {
           if (sessionStorage.getItem('blook-auth-prompt-dismissed')) return;
           const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
@@ -203,7 +222,7 @@ export default function Home() {
   }, []);
 
   const openProfile = () => {
-    if (!hasSession) window.location.assign('/auth?mode=sign-in&returnTo=%2F');
+    if (hasSession !== true) window.location.assign('/auth?mode=sign-in&returnTo=%2F');
     else setPage('profile');
   };
 
@@ -237,6 +256,7 @@ export default function Home() {
   }, [posts, category, query, page, saved]);
 
   const toggleLike = async (id: string) => {
+    if (!await ensureSignedIn('Sign in to like this post.')) return;
     const wasLiked = liked.includes(id);
     setLiked(items => wasLiked ? items.filter(item => item !== id) : [...items, id]);
     setPosts(items => items.map(post => post.id === id ? { ...post, likes: Math.max(0, post.likes + (wasLiked ? -1 : 1)) } : post));
@@ -249,6 +269,7 @@ export default function Home() {
     }
   };
   const toggleSave = async (id: string) => {
+    if (!await ensureSignedIn('Sign in to save this post.')) return;
     const wasSaved = saved.includes(id);
     setSaved(items => wasSaved ? items.filter(item => item !== id) : [...items, id]);
     try { await apiRequest(`/v1/posts/${encodeURIComponent(id)}/save`, { method: wasSaved ? 'DELETE' : 'POST' }); }
@@ -325,7 +346,7 @@ export default function Home() {
       <button className="brand-button" aria-label="Blook home" onClick={() => { setPage('discover'); setCategory('All'); setQuery(''); }}><img className="blook-logo" src="/blook.png" alt="Blook"/></button>
       <div className="desktop-search"><Icon name="search" size={20}/><input value={query} onChange={event => { setQuery(event.target.value); setPage('search'); }} placeholder="Search styles, services, or pros" aria-label="Search styles, services, or professionals"/><button aria-label="Clear search" onClick={() => setQuery('')}>{query ? '×' : ''}</button></div>
       <div className="header-actions">
-        <button className="create-post-button" aria-label="Create a post" onClick={() => setShowCreate(true)}><Icon name="plus" size={25}/><span>Create</span></button>
+        <button className={`create-post-button ${hasSession === true ? '' : 'guest-auth-action'}`} aria-label={hasSession === true ? 'Create a post' : 'Sign in or create an account'} onClick={() => { if (hasSession === true) setShowCreate(true); else window.location.assign('/auth?mode=sign-in&returnTo=%2F'); }}><Icon name={hasSession === true ? 'plus' : 'profile'} size={hasSession === true ? 25 : 22}/><span>{hasSession === true ? 'Create' : 'Sign in'}</span></button>
         <button className="icon-action message-action" aria-label="Messages" onClick={() => setPage('messages')}><Icon name="chat" size={24}/></button>
       <button className={`icon-action desktop-profile ${page === 'profile' ? 'active' : ''}`} aria-label="Profile and saved ideas" onClick={openProfile}><Icon name="profile" size={22}/></button>
       </div>
