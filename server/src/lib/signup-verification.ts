@@ -153,10 +153,9 @@ export async function requestSignupCode(request: Request) {
     const registrationId = newRegistrationId();
     const emailRateLimited = await rateLimited(`signup-code-email:${emailRateLimitKey(email)}`, 3, codeLifetimeMs);
     if (emailRateLimited) {
-      return NextResponse.json({
-        registrationId,
-        message: "If this address can be registered, a verification code has been sent.",
-      }, { status: 202 });
+      return json("Too many verification requests for this address. Please wait before requesting another code.", 429, {
+        code: "EMAIL_CODE_RATE_LIMITED",
+      });
     }
 
     const code = randomCode();
@@ -178,7 +177,7 @@ export async function requestSignupCode(request: Request) {
 
     return NextResponse.json({
       registrationId,
-      message: "If this address can be registered, a verification code has been sent.",
+      message: "A verification code was sent. Check your inbox and spam folder.",
     }, { status: 202 });
   } catch (error) {
     console.error("Signup verification request failed", error instanceof Error ? error.message : "unknown error");
@@ -206,27 +205,31 @@ export async function resendSignupCode(request: Request) {
       orderBy: { createdAt: "desc" },
       select: { id: true, value: true },
     });
-    if (challenge) {
-      const previous = parseChallenge(challenge.value);
-      if (!previous) {
-        await prisma.verification.deleteMany({ where: { id: challenge.id } });
-        return json("This verification request has expired. Start again to get a new code.", 400);
-      }
-      const signupData = decryptSignupData(parsedId.data, previous);
-      const code = randomCode();
-      await prisma.verification.update({
-        where: { id: challenge.id },
-        data: { value: JSON.stringify(encryptSignupData(parsedId.data, signupData, code)), expiresAt: new Date(Date.now() + codeLifetimeMs) },
+    if (!challenge) {
+      return json("This verification request is no longer active. Return to sign up to request a new code.", 410, {
+        code: "VERIFICATION_REQUEST_EXPIRED",
       });
-      try {
-        await sendSignupVerificationCode(signupData.email, code);
-      } catch {
-        await prisma.verification.deleteMany({ where: { id: challenge.id } });
-        return json("We couldn't send a new verification code. Please start again later.", 503);
-      }
     }
 
-    return NextResponse.json({ message: "If this address can be registered, a new verification code has been sent." }, { status: 202 });
+    const previous = parseChallenge(challenge.value);
+    if (!previous) {
+      await prisma.verification.deleteMany({ where: { id: challenge.id } });
+      return json("This verification request has expired. Start again to get a new code.", 400);
+    }
+    const signupData = decryptSignupData(parsedId.data, previous);
+    const code = randomCode();
+    await prisma.verification.update({
+      where: { id: challenge.id },
+      data: { value: JSON.stringify(encryptSignupData(parsedId.data, signupData, code)), expiresAt: new Date(Date.now() + codeLifetimeMs) },
+    });
+    try {
+      await sendSignupVerificationCode(signupData.email, code);
+    } catch {
+      await prisma.verification.deleteMany({ where: { id: challenge.id } });
+      return json("We couldn't send a new verification code. Please start again later.", 503);
+    }
+
+    return NextResponse.json({ message: "A new verification code was sent. Check your inbox and spam folder." }, { status: 202 });
   } catch (error) {
     console.error("Signup verification resend failed", error instanceof Error ? error.message : "unknown error");
     return json("We couldn't resend the code. Please try again later.", 500);
