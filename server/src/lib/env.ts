@@ -12,9 +12,21 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(), AUTH_EMAIL_FROM: z.string().min(3).default("Blook <onboarding@resend.dev>"),
 });
 export const env = schema.parse(process.env);
+const developmentPreviewOrigins = env.NODE_ENV === "development"
+  ? [process.env.V0_RUNTIME_URL, process.env.V0_DEV_APP_URL, process.env.V0_BUILD_URL, process.env.V0_SANDBOX_URL]
+      .filter((origin): origin is string => Boolean(origin))
+  : [];
+const vercelDeploymentOrigins = env.NODE_ENV === "production"
+  ? [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+      .filter((origin): origin is string => Boolean(origin))
+      .map((origin) => `https://${origin}`)
+  : [];
+
 export const allowedOrigins = [...new Set([
   env.FRONTEND_URL,
   ...env.CORS_ORIGINS.split(",").map((x) => x.trim()).filter(Boolean),
+  ...developmentPreviewOrigins,
+  ...vercelDeploymentOrigins,
   "https://blook-seven.vercel.app",
   "http://localhost:3000",
 ])];

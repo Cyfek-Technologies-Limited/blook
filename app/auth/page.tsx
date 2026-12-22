@@ -31,12 +31,17 @@ async function authErrorMessage(response: Response, fallback: string) {
   }
   if (parsed && typeof parsed === "object") {
     const value = parsed as {
+      code?: unknown;
       message?: unknown;
-      error?: { message?: unknown };
+      error?: { code?: unknown; message?: unknown };
       errors?: { message?: unknown }[];
     };
-    const message =
-      value.message ?? value.error?.message ?? value.errors?.[0]?.message;
+    const code = value.code ?? value.error?.code;
+    if (code === "USERNAME_TAKEN")
+      return "Username already in use. Please choose another.";
+    if (code === "EMAIL_TAKEN")
+      return "This email is already registered. Sign in or use another email.";
+    const message = value.message ?? value.error?.message ?? value.errors?.[0]?.message;
     if (typeof message === "string" && message.trim()) {
       if (
         response.status >= 500 &&
@@ -87,53 +92,48 @@ export default function AuthPage() {
     setError("");
     setMessage("");
     try {
-      const body =
-        mode === "sign-in"
-          ? {
-              email,
-              password,
-              callbackURL: `${window.location.origin}${returnTo}`,
-            }
-          : {
-              name,
-              username,
-              email,
-              password,
-              callbackURL: `${window.location.origin}${returnTo}`,
-            };
-      const response = await fetch(`/api/auth/${mode}/email`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok)
-        throw new Error(
-          await authErrorMessage(
-            response,
-            mode === "sign-in"
-              ? "We couldn’t sign you in. Check your email and password, then try again."
-              : "We couldn’t create your account right now. Please try again later. If it keeps happening, contact support."
-          )
-        );
       if (mode === "sign-up") {
-        const sessionResponse = await fetch("/api/auth/get-session", {
+        const response = await fetch("/api/auth/register/send-code", {
+          method: "POST",
           credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, username, email, password }),
         });
-        const sessionResult = (await sessionResponse
-          .json()
-          .catch(() => null)) as { user?: unknown; session?: unknown } | null;
-        if (sessionResult?.user || sessionResult?.session)
-          window.location.assign(returnTo);
-        else
-          setMessage(
-            "Your account was created. Check your email for a verification link, then sign in."
+        if (!response.ok)
+          throw new Error(
+            await authErrorMessage(
+              response,
+              "We couldn’t send a verification code right now. Please try again later."
+            )
           );
-      } else window.location.assign(returnTo);
+        const result = (await response.json()) as { registrationId: string };
+        const verifyUrl = new URL("/auth/verify", window.location.origin);
+        verifyUrl.searchParams.set("registrationId", result.registrationId);
+        verifyUrl.searchParams.set("email", email);
+        verifyUrl.searchParams.set("returnTo", returnTo);
+        window.location.assign(verifyUrl.toString());
+      } else {
+        const response = await fetch("/api/auth/sign-in/email", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            password,
+            callbackURL: `${window.location.origin}${returnTo}`,
+          }),
+        });
+        if (!response.ok)
+          throw new Error(
+            await authErrorMessage(
+              response,
+              "We couldn’t sign you in. Check your email and password, then try again."
+            )
+          );
+        window.location.assign(returnTo);
+      }
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Authentication failed."
-      );
+      setError(reason instanceof Error ? reason.message : "Authentication failed.");
     } finally {
       setBusy(false);
     }
@@ -186,7 +186,7 @@ export default function AuthPage() {
         <p className="auth-intro">
           {mode === "sign-in"
             ? "Save your favourite looks and book with beauty professionals."
-            : "Join Blook to save ideas and find your next beauty professional."}
+            : "We’ll email you a 6-digit code. Your account is created only after you verify your email."}
         </p>
         <button
           className="google-sign-in"
@@ -208,6 +208,7 @@ export default function AuthPage() {
                 <input
                   required
                   autoComplete="name"
+                  maxLength={120}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                 />
@@ -244,6 +245,7 @@ export default function AuthPage() {
               required
               type="email"
               autoComplete="email"
+              maxLength={254}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
             />
@@ -253,10 +255,9 @@ export default function AuthPage() {
             <input
               required
               type="password"
-              autoComplete={
-                mode === "sign-in" ? "current-password" : "new-password"
-              }
+              autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
               minLength={8}
+              maxLength={128}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
