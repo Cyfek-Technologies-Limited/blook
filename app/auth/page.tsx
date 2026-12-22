@@ -55,17 +55,20 @@ export default function AuthPage() {
     event.preventDefault();
     setBusy(true); setError(''); setMessage('');
     try {
-      const body = mode === 'sign-in'
-        ? { email, password, callbackURL: `${window.location.origin}${returnTo}` }
-        : { name, username, email, password, callbackURL: `${window.location.origin}${returnTo}` };
-      const response = await fetch(`/api/auth/${mode}/email`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!response.ok) throw new Error(await authErrorMessage(response, mode === 'sign-in' ? 'We couldn’t sign you in. Check your email and password, then try again.' : 'We couldn’t create your account right now. Please try again later. If it keeps happening, contact support.'));
       if (mode === 'sign-up') {
-        const sessionResponse = await fetch('/api/auth/get-session', { credentials: 'same-origin' });
-        const sessionResult = await sessionResponse.json().catch(() => null) as { user?: unknown; session?: unknown } | null;
-        if (sessionResult?.user || sessionResult?.session) window.location.assign(returnTo);
-        else setMessage('Your account was created. Check your email for a verification link, then sign in.');
-      } else window.location.assign(returnTo);
+        const response = await fetch('/api/auth/register/send-code', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, username, email, password }) });
+        if (!response.ok) throw new Error(await authErrorMessage(response, 'We couldn’t send a verification code right now. Please try again later.'));
+        const result = await response.json() as { registrationId: string };
+        const verifyUrl = new URL('/auth/verify', window.location.origin);
+        verifyUrl.searchParams.set('registrationId', result.registrationId);
+        verifyUrl.searchParams.set('email', email);
+        verifyUrl.searchParams.set('returnTo', returnTo);
+        window.location.assign(verifyUrl.toString());
+      } else {
+        const response = await fetch('/api/auth/sign-in/email', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, callbackURL: `${window.location.origin}${returnTo}` }) });
+        if (!response.ok) throw new Error(await authErrorMessage(response, 'We couldn’t sign you in. Check your email and password, then try again.'));
+        window.location.assign(returnTo);
+      }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Authentication failed.'); }
     finally { setBusy(false); }
   };
@@ -85,13 +88,13 @@ export default function AuthPage() {
     <section className="auth-card">
       <p className="eyebrow">Welcome to Blook</p>
       <h1>{mode === 'sign-in' ? 'Sign in to continue' : 'Create your account'}</h1>
-      <p className="auth-intro">{mode === 'sign-in' ? 'Save your favourite looks and book with beauty professionals.' : 'Join Blook to save ideas and find your next beauty professional.'}</p>
+      <p className="auth-intro">{mode === 'sign-in' ? 'Save your favourite looks and book with beauty professionals.' : 'We’ll email you a 6-digit code. Your account is created only after you verify your email.'}</p>
       <button className="google-sign-in" type="button" onClick={continueWithGoogle} disabled={busy}><span className="google-mark">G</span>{busy ? 'Connecting…' : 'Continue with Google'}</button>
       <div className="auth-divider"><span>or use email</span></div>
       <form className="auth-form" onSubmit={submit}>
-        {mode === 'sign-up' && <><label>Your name<input required autoComplete="name" value={name} onChange={event => setName(event.target.value)}/></label><label>Username<input required autoComplete="off" spellCheck={false} minLength={3} maxLength={30} pattern="[A-Za-z0-9_.]{3,30}" title="Use 3–30 letters, numbers, dots, or underscores. Do not enter your email address." value={username} onChange={event => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 30))}/><span className="auth-field-hint">3–30 letters, numbers, dots, or underscores. No email address.</span></label></>}
-        <label>Email<input required type="email" autoComplete="email" value={email} onChange={event => setEmail(event.target.value)}/></label>
-        <label>Password<input required type="password" autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} minLength={8} value={password} onChange={event => setPassword(event.target.value)}/></label>
+        {mode === 'sign-up' && <><label>Your name<input required autoComplete="name" maxLength={120} value={name} onChange={event => setName(event.target.value)}/></label><label>Username<input required autoComplete="off" spellCheck={false} minLength={3} maxLength={30} pattern="[A-Za-z0-9_.]{3,30}" title="Use 3–30 letters, numbers, dots, or underscores. Do not enter your email address." value={username} onChange={event => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 30))}/><span className="auth-field-hint">3–30 letters, numbers, dots, or underscores. No email address.</span></label></>}
+        <label>Email<input required type="email" autoComplete="email" maxLength={254} value={email} onChange={event => setEmail(event.target.value)}/></label>
+        <label>Password<input required type="password" autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} minLength={8} maxLength={128} value={password} onChange={event => setPassword(event.target.value)}/></label>
         {error && <p className="auth-error" role="alert">{error}</p>}
         {message && <p className="auth-message" role="status">{message}</p>}
         <button className="book-button auth-submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}</button>

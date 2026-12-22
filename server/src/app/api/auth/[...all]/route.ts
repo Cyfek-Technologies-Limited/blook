@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { toNextJsHandler } from "better-auth/next-js";
 import { NextResponse } from "next/server";
+import { requestSignupCode, resendSignupCode, verifySignupCode } from "@/lib/signup-verification";
 export const runtime = "nodejs";
 const handlers = toNextJsHandler(auth);
 
@@ -37,4 +38,13 @@ async function withDiagnostic(handler: (request: Request) => Promise<Response>, 
 }
 
 export const GET = (request: Request) => withDiagnostic(handlers.GET, request);
-export const POST = (request: Request) => withDiagnostic(handlers.POST, request);
+export const POST = (request: Request) => {
+  const pathname = new URL(request.url).pathname;
+  if (pathname.endsWith("/register/send-code")) return requestSignupCode(request);
+  if (pathname.endsWith("/register/resend-code")) return resendSignupCode(request);
+  if (pathname.endsWith("/register/verify-code")) return verifySignupCode(request);
+  if (pathname.endsWith("/sign-up/email")) {
+    return NextResponse.json({ message: "Verify your email before creating an account." }, { status: 403 });
+  }
+  return withDiagnostic(handlers.POST, request);
+};
