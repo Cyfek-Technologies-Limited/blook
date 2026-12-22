@@ -34,7 +34,20 @@ function isUniqueConstraintError(error: unknown) {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
-const accountConflictMessage = "This email or username is already in use. Sign in or choose different details.";
+function uniqueConstraintField(error: unknown): "email" | "username" | null {
+  if (typeof error !== "object" || error === null || !("meta" in error)) return null;
+  const target = (error.meta as { target?: unknown } | undefined)?.target;
+  const fields = Array.isArray(target) ? target : [target];
+  if (fields.some(field => typeof field === "string" && field.toLowerCase().includes("username"))) return "username";
+  if (fields.some(field => typeof field === "string" && field.toLowerCase().includes("email"))) return "email";
+  return null;
+}
+
+function duplicateResponse(field: "email" | "username") {
+  return field === "username"
+    ? json("Username already in use. Please choose another.", 409, { code: "USERNAME_TAKEN" })
+    : json("This email is already registered. Sign in or use another email.", 409, { code: "EMAIL_TAKEN" });
+}
 
 function isTrustedRequest(request: Request) {
   const origin = request.headers.get("origin");
@@ -133,7 +146,8 @@ export async function requestSignupCode(request: Request) {
       prisma.user.findUnique({ where: { email }, select: { id: true } }),
       prisma.user.findUnique({ where: { username }, select: { id: true } }),
     ]);
-    if (existingEmail || existingUsername) return json(accountConflictMessage, 409);
+    if (existingUsername) return duplicateResponse("username");
+    if (existingEmail) return duplicateResponse("email");
 
     await removeExpiredChallenges();
     const registrationId = newRegistrationId();
@@ -255,7 +269,7 @@ export async function verifySignupCode(request: Request) {
     if (existing) {
       if (existing.emailVerified || existing.username !== signupData.username || existing.createdAt < challenge.createdAt) {
         await prisma.verification.deleteMany({ where: { id: challenge.id } });
-        return json(accountConflictMessage, 409);
+        return duplicateResponse("email");
       }
       await prisma.user.update({ where: { id: existing.id }, data: { emailVerified: true } });
     } else {
@@ -265,7 +279,7 @@ export async function verifySignupCode(request: Request) {
       });
       if (existingUsername) {
         await prisma.verification.deleteMany({ where: { id: challenge.id } });
-        return json(accountConflictMessage, 409);
+        return duplicateResponse("username");
       }
 
       let signupResponse: Response;
@@ -282,12 +296,26 @@ export async function verifySignupCode(request: Request) {
         });
       } catch (error) {
         if (!isUniqueConstraintError(error)) throw error;
+        const target = uniqueConstraintField(error);
         await prisma.verification.deleteMany({ where: { id: challenge.id } });
-        return json(accountConflictMessage, 409);
+        if (target) return duplicateResponse(target);
+        const [emailConflict, usernameConflict] = await Promise.all([
+          prisma.user.findUnique({ where: { email: signupData.email }, select: { id: true } }),
+          prisma.user.findUnique({ where: { username: signupData.username }, select: { id: true } }),
+        ]);
+        if (usernameConflict) return duplicateResponse("username");
+        if (emailConflict) return duplicateResponse("email");
+        return json("We couldn't create your account with those details. Please review them and try again.", 409, { code: "ACCOUNT_CONFLICT" });
       }
       if (!signupResponse.ok) {
         await prisma.verification.deleteMany({ where: { id: challenge.id } });
-        return json(accountConflictMessage, 409);
+        const [emailConflict, usernameConflict] = await Promise.all([
+          prisma.user.findUnique({ where: { email: signupData.email }, select: { id: true } }),
+          prisma.user.findUnique({ where: { username: signupData.username }, select: { id: true } }),
+        ]);
+        if (usernameConflict) return duplicateResponse("username");
+        if (emailConflict) return duplicateResponse("email");
+        return json("We couldn't create your account right now. Please try again later.", 503, { code: "ACCOUNT_CREATION_FAILED" });
       }
       const createdUser = await prisma.user.findUnique({
         where: { email: signupData.email },

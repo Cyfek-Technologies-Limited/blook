@@ -18,7 +18,10 @@ async function authErrorMessage(response: Response, fallback: string) {
     return parsed.trim();
   }
   if (parsed && typeof parsed === 'object') {
-    const value = parsed as { message?: unknown; error?: { message?: unknown }; errors?: { message?: unknown }[] };
+    const value = parsed as { code?: unknown; message?: unknown; error?: { code?: unknown; message?: unknown }; errors?: { message?: unknown }[] };
+    const code = value.code ?? value.error?.code;
+    if (code === 'USERNAME_TAKEN') return 'Username already in use. Please choose another.';
+    if (code === 'EMAIL_TAKEN') return 'This email is already registered. Sign in or use another email.';
     const message = value.message ?? value.error?.message ?? value.errors?.[0]?.message;
     if (typeof message === 'string' && message.trim()) {
       if (response.status >= 500 && /^(internal server error|server error)$/i.test(message.trim())) return fallback;
