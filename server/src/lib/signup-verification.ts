@@ -30,6 +30,12 @@ function json(message: string, status: number, extra: Record<string, string> = {
   return NextResponse.json({ message, ...extra }, { status });
 }
 
+function isUniqueConstraintError(error: unknown) {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
+}
+
+const accountConflictMessage = "This email or username is already in use. Sign in or choose different details.";
+
 function isTrustedRequest(request: Request) {
   const origin = request.headers.get("origin");
   return Boolean(origin && allowedOrigins.includes(origin));
@@ -122,7 +128,13 @@ export async function requestSignupCode(request: Request) {
     const input = registrationSchema.safeParse(await request.json().catch(() => null));
     if (!input.success) return json("Enter a valid name, username, email, and password.", 400);
 
-    const { email } = input.data;
+    const { email, username } = input.data;
+    const [existingEmail, existingUsername] = await Promise.all([
+      prisma.user.findUnique({ where: { email }, select: { id: true } }),
+      prisma.user.findUnique({ where: { username }, select: { id: true } }),
+    ]);
+    if (existingEmail || existingUsername) return json(accountConflictMessage, 409);
+
     await removeExpiredChallenges();
     const registrationId = newRegistrationId();
     const emailRateLimited = await rateLimited(`signup-code-email:${emailRateLimitKey(email)}`, 3, codeLifetimeMs);
@@ -242,22 +254,40 @@ export async function verifySignupCode(request: Request) {
 
     if (existing) {
       if (existing.emailVerified || existing.username !== signupData.username || existing.createdAt < challenge.createdAt) {
-        return json("This email or username is already in use. Sign in or choose different details.", 409);
+        await prisma.verification.deleteMany({ where: { id: challenge.id } });
+        return json(accountConflictMessage, 409);
       }
       await prisma.user.update({ where: { id: existing.id }, data: { emailVerified: true } });
     } else {
-      const signupResponse = await auth.api.signUpEmail({
-        body: {
-          email: signupData.email,
-          password: signupData.password,
-          name: signupData.name,
-          username: signupData.username,
-        },
-        headers: request.headers,
-        asResponse: true,
+      const existingUsername = await prisma.user.findUnique({
+        where: { username: signupData.username },
+        select: { id: true },
       });
+      if (existingUsername) {
+        await prisma.verification.deleteMany({ where: { id: challenge.id } });
+        return json(accountConflictMessage, 409);
+      }
+
+      let signupResponse: Response;
+      try {
+        signupResponse = await auth.api.signUpEmail({
+          body: {
+            email: signupData.email,
+            password: signupData.password,
+            name: signupData.name,
+            username: signupData.username,
+          },
+          headers: request.headers,
+          asResponse: true,
+        });
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error;
+        await prisma.verification.deleteMany({ where: { id: challenge.id } });
+        return json(accountConflictMessage, 409);
+      }
       if (!signupResponse.ok) {
-        return json("This email or username is already in use. Sign in or choose different details.", 409);
+        await prisma.verification.deleteMany({ where: { id: challenge.id } });
+        return json(accountConflictMessage, 409);
       }
       const createdUser = await prisma.user.findUnique({
         where: { email: signupData.email },
