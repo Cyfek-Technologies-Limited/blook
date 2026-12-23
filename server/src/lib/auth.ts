@@ -5,6 +5,23 @@ import { prisma } from "./prisma";
 import { allowedOrigins, env } from "./env";
 
 if (!env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set (at least 32 characters)");
+
+const productionEmailSender = "Blook <no-reply@blook.cyfek.com>";
+const emailSender = env.NODE_ENV === "production" ? productionEmailSender : env.AUTH_EMAIL_FROM;
+
+async function logResendFailure(context: string, response: Response) {
+  const payload = await response.json().catch(() => null) as { name?: unknown; message?: unknown } | null;
+  const message = typeof payload?.message === "string"
+    ? payload.message.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted email]").slice(0, 500)
+    : undefined;
+
+  console.error(context, {
+    status: response.status,
+    ...(typeof payload?.name === "string" ? { name: payload.name } : {}),
+    ...(message ? { message } : {}),
+  });
+}
+
 export const auth = betterAuth({
   appName: "Blook",
   baseURL: env.BETTER_AUTH_URL,
@@ -33,7 +50,7 @@ export async function sendSignupVerificationCode(to: string, code: string) {
     method: "POST",
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      from: env.AUTH_EMAIL_FROM,
+      from: emailSender,
       to,
       subject: "Verify your Blook account",
       text: `Your Blook verification code is ${code}. It expires in 15 minutes. If you did not request this, you can ignore this email.`,
@@ -41,7 +58,7 @@ export async function sendSignupVerificationCode(to: string, code: string) {
     }),
   });
   if (!response.ok) {
-    console.error(`Resend verification-code delivery failed with status ${response.status}`);
+    await logResendFailure("Resend verification-code delivery failed", response);
     throw new APIError("SERVICE_UNAVAILABLE", { message: "We couldn't send the verification code. Please try again later." });
   }
 }
@@ -53,9 +70,9 @@ async function sendAuthEmail(to: string, subject: string, url: string) {
     return;
   }
   const safeUrl = url.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: env.AUTH_EMAIL_FROM, to, subject, html: `<p>${subject}</p><p><a href="${safeUrl}">Continue to Blook</a></p>` }) });
+  const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: emailSender, to, subject, html: `<p>${subject}</p><p><a href="${safeUrl}">Continue to Blook</a></p>` }) });
   if (!response.ok) {
-    console.error(`Resend email delivery failed with status ${response.status}`);
+    await logResendFailure("Resend email delivery failed", response);
     throw new APIError("SERVICE_UNAVAILABLE", { message: "We couldn't send the verification email. Please try again later or contact support." });
   }
 }

@@ -9,7 +9,7 @@ const schema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional(), CLOUDINARY_API_KEY: z.string().optional(), CLOUDINARY_API_SECRET: z.string().optional(),
   CLOUDFLARE_R2_ACCOUNT_ID: z.string().optional(), CLOUDFLARE_R2_ACCESS_KEY_ID: z.string().optional(), CLOUDFLARE_R2_SECRET_ACCESS_KEY: z.string().optional(), CLOUDFLARE_R2_BUCKET_NAME: z.string().optional(), CLOUDFLARE_R2_PUBLIC_URL: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(), GOOGLE_CLIENT_SECRET: z.string().optional(), CRON_SECRET: z.string().optional(),
-  RESEND_API_KEY: z.string().optional(), AUTH_EMAIL_FROM: z.string().min(3).default("Blook <onboarding@resend.dev>"),
+  RESEND_API_KEY: z.string().optional(), AUTH_EMAIL_FROM: z.string().min(3).default("Blook <no-reply@blook.cyfek.com>"),
 });
 export const env = schema.parse(process.env);
 const developmentPreviewOrigins = env.NODE_ENV === "development"
