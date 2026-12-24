@@ -567,7 +567,7 @@ async function professionalOnboarding(request: Request, segments: string[]) {
         vendor = await prisma.vendor.create({
           data: {
             userId: auth.user.id,
-            slug: await uniqueProviderSlug(auth.user.username),
+            slug: await uniqueProviderSlug(auth.user.username ?? input.displayName),
             businessName: input.displayName,
             description: input.bio ?? null,
             yearsExperience: input.yearsExperience ?? null,
