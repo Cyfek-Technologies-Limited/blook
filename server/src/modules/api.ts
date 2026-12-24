@@ -5,9 +5,11 @@ import { fail, ok, pageMeta } from "@/lib/api-response";
 import { currentUser, cursorPage, requireAdmin, requireUser } from "@/lib/request";
 import { calculateDeposit, createBookingSchema } from "./booking";
 import { initializeTransaction, paymentReference, refundTransaction, verifyTransaction } from "@/lib/paystack";
+import { isManagedMediaUrl } from "@/lib/media-url";
 
 export type Params = { request: Request; segments: string[] };
 const idSchema = z.string().min(1);
+const uploadedMediaUrl = z.url().refine(isManagedMediaUrl, "Upload media to Blook storage before saving it");
 async function body(request: Request) { return request.json().catch(() => ({})); }
 function partsAtZone(value: Date, timezone: string) {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(value);
@@ -32,7 +34,7 @@ export async function users({ request, segments }: Params) {
   }
   if (segments[0] === "me" && request.method === "PATCH") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response;
-    const input = z.object({ name: z.string().min(1).max(100).optional(), username: z.string().regex(/^[a-zA-Z0-9_.]{3,30}$/).optional(), phoneNumber: z.string().max(30).nullable().optional(), bio: z.string().max(1000).nullable().optional(), image: z.string().url().nullable().optional() }).parse(await body(request));
+    const input = z.object({ name: z.string().min(1).max(100).optional(), username: z.string().regex(/^[a-zA-Z0-9_.]{3,30}$/).optional(), phoneNumber: z.string().max(30).nullable().optional(), bio: z.string().max(1000).nullable().optional(), image: uploadedMediaUrl.nullable().optional() }).parse(await body(request));
     return ok(await prisma.user.update({ where: { id: auth.user.id }, data: input, select: { id: true, name: true, username: true, email: true, phoneNumber: true, bio: true, image: true, role: true } }));
   }
   if (segments.length === 1 && request.method === "GET") {
@@ -96,7 +98,7 @@ export async function vendors({ request, segments }: Params) {
   }
   if (segments[0] === "me" && segments[1] && request.method === "PATCH") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response;
-    const input = z.object({ businessName: z.string().min(2).max(120).optional(), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(), description: z.string().max(5000).nullable().optional(), businessEmail: z.email().nullable().optional(), businessPhone: z.string().max(30).nullable().optional(), timezone: z.string().refine(validTimezone).optional(), profileImage: z.url().nullable().optional(), coverImage: z.url().nullable().optional(), businessType: z.enum(["INDEPENDENT_STYLIST","SALON","BARBERSHOP","NAIL_STUDIO","LASH_STUDIO","MAKEUP_STUDIO","BROW_STUDIO","OTHER"]).optional() }).parse(await body(request));
+    const input = z.object({ businessName: z.string().min(2).max(120).optional(), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(), description: z.string().max(5000).nullable().optional(), businessEmail: z.email().nullable().optional(), businessPhone: z.string().max(30).nullable().optional(), timezone: z.string().refine(validTimezone).optional(), profileImage: uploadedMediaUrl.nullable().optional(), coverImage: uploadedMediaUrl.nullable().optional(), businessType: z.enum(["INDEPENDENT_STYLIST","SALON","BARBERSHOP","NAIL_STUDIO","LASH_STUDIO","MAKEUP_STUDIO","BROW_STUDIO","OTHER"]).optional() }).parse(await body(request));
     const vendor = await prisma.vendor.findFirst({ where: { id: segments[1], userId: auth.user.id } }); if (!vendor) return fail("Vendor not found", 404, "NOT_FOUND");
     return ok(await prisma.vendor.update({ where: { id: vendor.id }, data: input }));
   }
@@ -110,7 +112,7 @@ export async function vendors({ request, segments }: Params) {
   if (segments[0] && segments[0] !== "me" && segments[1] === "bookings") return bookings({ request, segments: ["vendor", segments[0], ...segments.slice(2)] });
   if (segments.length === 1 && request.method === "PATCH") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; const vendor = await prisma.vendor.findFirst({ where: { id: segments[0], userId: auth.user.id } }); if (!vendor) return fail("Vendor not found", 404);
-    const input = z.object({ businessName: z.string().min(2).max(120).optional(), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(), description: z.string().max(5000).nullable().optional(), businessEmail: z.email().nullable().optional(), businessPhone: z.string().max(30).nullable().optional(), timezone: z.string().refine(validTimezone).optional(), profileImage: z.url().nullable().optional(), coverImage: z.url().nullable().optional(), businessType: z.enum(["INDEPENDENT_STYLIST","SALON","BARBERSHOP","NAIL_STUDIO","LASH_STUDIO","MAKEUP_STUDIO","BROW_STUDIO","OTHER"]).optional() }).parse(await body(request)); return ok(await prisma.vendor.update({ where: { id: vendor.id }, data: input }));
+    const input = z.object({ businessName: z.string().min(2).max(120).optional(), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(), description: z.string().max(5000).nullable().optional(), businessEmail: z.email().nullable().optional(), businessPhone: z.string().max(30).nullable().optional(), timezone: z.string().refine(validTimezone).optional(), profileImage: uploadedMediaUrl.nullable().optional(), coverImage: uploadedMediaUrl.nullable().optional(), businessType: z.enum(["INDEPENDENT_STYLIST","SALON","BARBERSHOP","NAIL_STUDIO","LASH_STUDIO","MAKEUP_STUDIO","BROW_STUDIO","OTHER"]).optional() }).parse(await body(request)); return ok(await prisma.vendor.update({ where: { id: vendor.id }, data: input }));
   }
   const slugOrId = segments[0];
   if (slugOrId && request.method === "GET") {
@@ -160,14 +162,14 @@ export async function services({ request, segments }: Params) {
   const vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } }); if (!vendor) return fail("Create a vendor profile first", 404, "NOT_FOUND");
   if (ownerMode && !segments.length && request.method === "GET") return ok(await prisma.service.findMany({ where: { vendorId: vendor.id }, orderBy: { createdAt: "desc" }, include: { category: true } }));
   if (!segments.length && request.method === "POST") {
-    const input = z.object({ categoryId: idSchema, name: z.string().min(2).max(120), description: z.string().max(3000).optional(), price: z.number().int().min(0).max(2_000_000_000), currency: z.literal("NGN").default("NGN"), durationMinutes: z.number().int().min(5).max(1440), preparationTimeMinutes: z.number().int().min(0).max(480).default(0), cleanupTimeMinutes: z.number().int().min(0).max(480).default(0), depositPercentage: z.number().int().min(0).max(100).default(10), image: z.url().optional() }).parse(await body(request));
+    const input = z.object({ categoryId: idSchema, name: z.string().min(2).max(120), description: z.string().max(3000).optional(), price: z.number().int().min(0).max(2_000_000_000), currency: z.literal("NGN").default("NGN"), durationMinutes: z.number().int().min(5).max(1440), preparationTimeMinutes: z.number().int().min(0).max(480).default(0), cleanupTimeMinutes: z.number().int().min(0).max(480).default(0), depositPercentage: z.number().int().min(0).max(100).default(10), image: uploadedMediaUrl.optional() }).parse(await body(request));
     const category = await prisma.category.count({ where: { id: input.categoryId, isActive: true } }); if (!category) return fail("Category not found", 404, "NOT_FOUND");
     return ok(await prisma.service.create({ data: { ...input, vendorId: vendor.id } }), 201);
   }
   const id = segments[0]; if (!id) return fail("Route not found", 404, "NOT_FOUND");
   if (request.method === "GET") { const record = await prisma.service.findUnique({ where: { id }, include: { category: true, vendor: { select: { id: true, slug: true, businessName: true, averageRating: true } } } }); return record?.isActive ? ok(record) : fail("Service not found", 404, "NOT_FOUND"); }
   const own = await prisma.service.count({ where: { id, vendorId: vendor.id } }); if (!own) return fail("Service not found", 404, "NOT_FOUND");
-  if (request.method === "PATCH") { const input = z.object({ categoryId: z.string().optional(), name: z.string().min(2).optional(), description: z.string().max(3000).nullable().optional(), price: z.number().int().min(0).optional(), durationMinutes: z.number().int().min(5).optional(), preparationTimeMinutes: z.number().int().min(0).optional(), cleanupTimeMinutes: z.number().int().min(0).optional(), depositPercentage: z.number().int().min(0).max(100).optional(), image: z.url().nullable().optional(), isActive: z.boolean().optional() }).parse(await body(request)); return ok(await prisma.service.update({ where: { id }, data: input })); }
+  if (request.method === "PATCH") { const input = z.object({ categoryId: z.string().optional(), name: z.string().min(2).optional(), description: z.string().max(3000).nullable().optional(), price: z.number().int().min(0).optional(), durationMinutes: z.number().int().min(5).optional(), preparationTimeMinutes: z.number().int().min(0).optional(), cleanupTimeMinutes: z.number().int().min(0).optional(), depositPercentage: z.number().int().min(0).max(100).optional(), image: uploadedMediaUrl.nullable().optional(), isActive: z.boolean().optional() }).parse(await body(request)); return ok(await prisma.service.update({ where: { id }, data: input })); }
   if (request.method === "DELETE") return ok(await prisma.service.update({ where: { id }, data: { isActive: false } }));
   return fail("Route not found", 404, "NOT_FOUND");
 }
@@ -194,7 +196,7 @@ export async function posts({ request, segments }: Params) {
   }
   if ((segments[0] === "me" || ownerMode && !segments.length || !segments.length) && request.method === "POST") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; const vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } }); if (!vendor) return fail("Vendor profile required", 403, "FORBIDDEN");
-    const input = z.object({ categoryId: z.string(), serviceId: z.string().optional(), locationId: z.string().optional(), caption: z.string().max(5000).optional(), status: z.enum(["DRAFT","PUBLISHED"]).default("PUBLISHED"), media: z.array(z.object({ mediaUrl: z.url(), thumbnailUrl: z.url().optional(), mediaType: z.enum(["IMAGE","VIDEO"]).default("IMAGE"), width: z.number().int().optional(), height: z.number().int().optional() })).min(1).max(10) }).parse(await body(request));
+    const input = z.object({ categoryId: z.string(), serviceId: z.string().optional(), locationId: z.string().optional(), caption: z.string().max(5000).optional(), status: z.enum(["DRAFT","PUBLISHED"]).default("PUBLISHED"), media: z.array(z.object({ mediaUrl: uploadedMediaUrl, thumbnailUrl: uploadedMediaUrl.optional(), mediaType: z.enum(["IMAGE","VIDEO"]).default("IMAGE"), width: z.number().int().optional(), height: z.number().int().optional() })).min(1).max(10) }).parse(await body(request));
     if (input.serviceId && !(await prisma.service.count({ where: { id: input.serviceId, vendorId: vendor.id } }))) return fail("Service not found for this vendor", 404, "NOT_FOUND");
     const record = await prisma.post.create({ data: { vendorId: vendor.id, categoryId: input.categoryId, serviceId: input.serviceId, locationId: input.locationId, caption: input.caption, status: input.status, media: { create: input.media.map((m, displayOrder) => ({ ...m, displayOrder })) } }, include: { media: true } }); return ok(record, 201);
   }
@@ -445,7 +447,7 @@ export async function conversations({ request, segments }: Params) {
   if (!segments.length && request.method === "POST") { const input = z.object({ userId: z.string(), message: z.string().trim().min(1).max(4000) }).parse(await body(request)); if (input.userId === auth.user.id) return fail("Cannot message yourself", 400); const other = await prisma.user.findFirst({ where: { id: input.userId, isActive: true } }); if (!other) return fail("User not found", 404); const found = await prisma.conversation.findFirst({ where: { AND: [{ participants: { some: { userId: auth.user.id } } }, { participants: { some: { userId: input.userId } } }, { participants: { every: { userId: { in: [auth.user.id, input.userId] } } } }] } }); const c = found ?? await prisma.conversation.create({ data: { participants: { create: [{ userId: auth.user.id }, { userId: input.userId }] } } }); const message = await prisma.message.create({ data: { conversationId: c.id, senderId: auth.user.id, content: input.message } }); return ok({ conversationId: c.id, message }, found ? 200 : 201); }
   const id = segments[0]; if (!id) return fail("Route not found", 404); const member = await prisma.conversationParticipant.count({ where: { conversationId: id, userId: auth.user.id } }); if (!member) return fail("Conversation not found", 404);
   if (segments[1] === "messages" && request.method === "GET") { const { take, cursor } = cursorPage(url); const rows = await prisma.message.findMany({ where: { conversationId: id }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), orderBy: { createdAt: "desc" }, include: { sender: { select: { id: true, name: true, username: true, image: true } } } }); const page = pageResult(rows, take); return ok(page.data, 200, page.meta); }
-  if (segments[1] === "messages" && request.method === "POST") { const input = z.object({ content: z.string().trim().min(1).max(4000), type: z.enum(["TEXT","IMAGE","VIDEO"]).default("TEXT"), attachmentUrl: z.url().optional() }).parse(await body(request)); const m = await prisma.$transaction(async (tx) => { const msg = await tx.message.create({ data: { ...input, conversationId: id, senderId: auth.user.id } }); await tx.conversation.update({ where: { id }, data: { updatedAt: new Date() } }); const recipients = await tx.conversationParticipant.findMany({ where: { conversationId: id, userId: { not: auth.user.id } } }); if (recipients.length) await tx.notification.createMany({ data: recipients.map((r) => ({ userId: r.userId, type: "MESSAGE" as const, title: "New message", body: "You received a message on Blook", data: { conversationId: id } })) }); return msg; }); return ok(m, 201); }
+  if (segments[1] === "messages" && request.method === "POST") { const input = z.object({ content: z.string().trim().min(1).max(4000), type: z.enum(["TEXT","IMAGE","VIDEO"]).default("TEXT"), attachmentUrl: uploadedMediaUrl.optional() }).parse(await body(request)); const m = await prisma.$transaction(async (tx) => { const msg = await tx.message.create({ data: { ...input, conversationId: id, senderId: auth.user.id } }); await tx.conversation.update({ where: { id }, data: { updatedAt: new Date() } }); const recipients = await tx.conversationParticipant.findMany({ where: { conversationId: id, userId: { not: auth.user.id } } }); if (recipients.length) await tx.notification.createMany({ data: recipients.map((r) => ({ userId: r.userId, type: "MESSAGE" as const, title: "New message", body: "You received a message on Blook", data: { conversationId: id } })) }); return msg; }); return ok(m, 201); }
   return fail("Route not found", 404);
 }
 
@@ -475,9 +477,14 @@ export async function reports({ request }: Params) { const auth = await requireU
 export async function uploads({ request }: Pick<Params, "request">) {
   const auth = await requireUser(request); if ("response" in auth) return auth.response;
   const input = z.object({ contentType: z.string(), size: z.number().int().positive(), purpose: z.enum(["avatar", "cover", "post", "message"]) }).parse(await body(request));
-  const { createUploadUrl } = await import("@/lib/storage");
+  const { createUploadUrl, StorageError } = await import("@/lib/storage");
   if (["post", "cover"].includes(input.purpose) && !(await prisma.vendor.findUnique({ where: { userId: auth.user.id } }))) return fail("Vendor profile required", 403);
-  return ok(await createUploadUrl({ ...input, ownerId: auth.user.id }), 201);
+  try {
+    return ok(await createUploadUrl({ ...input, ownerId: auth.user.id }), 201);
+  } catch (error) {
+    if (error instanceof StorageError) return fail(error.message, error.status, error.code);
+    throw error;
+  }
 }
 
 export async function comments({ request, segments }: Params) {

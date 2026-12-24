@@ -3,6 +3,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, ApiError, FeedPost, postSlug } from './lib/api';
 import { showGoogleOneTap } from './lib/google-one-tap';
+import { uploadMedia } from './lib/media';
 
 type Post = {
   id: string;
@@ -316,11 +317,8 @@ export default function Home() {
       const categoriesResult = await apiRequest<{ id: string; name: string; slug: string }[]>('/v1/categories');
       const selectedCategory = categoriesResult.data.find(item => item.slug === postSlug(newCategory));
       if (!selectedCategory) throw new Error(`The ${newCategory} category is not available yet.`);
-      const signed = await apiRequest<{ uploadUrl: string; publicUrl: string | null }>('/v1/uploads/sign', { method: 'POST', body: JSON.stringify({ contentType: file.type, size: file.size, purpose: 'post' }) });
-      if (!signed.data.publicUrl) throw new Error('Post media storage is not configured on the backend.');
-      const uploadResponse = await fetch(signed.data.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
-      if (!uploadResponse.ok) throw new Error('The photo upload failed. Please try again.');
-      await apiRequest('/v1/posts', { method: 'POST', body: JSON.stringify({ categoryId: selectedCategory.id, caption: newTitle.trim(), status: 'PUBLISHED', media: [{ mediaUrl: signed.data.publicUrl, mediaType: 'IMAGE' }] }) });
+      const mediaUrl = await uploadMedia(file, 'post');
+      await apiRequest('/v1/posts', { method: 'POST', body: JSON.stringify({ categoryId: selectedCategory.id, caption: newTitle.trim(), status: 'PUBLISHED', media: [{ mediaUrl, mediaType: 'IMAGE' }] }) });
       setShowCreate(false); setPage('discover'); setCategory('All'); setNotice('Your post has been published.');
       setNewTitle(''); setNewImage(''); if (fileRef.current) fileRef.current.value = '';
     } catch (error) {

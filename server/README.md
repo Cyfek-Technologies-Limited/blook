@@ -59,9 +59,30 @@ Hold checks use a serializable database transaction and the initial PostgreSQL m
 
 Booking cancellation does not automatically refund deposits because cancellation policy is a business decision. Admins can initiate partial or full Paystack refunds with `POST /api/v1/payments/refund`; refund requests, references, provider status, and deductions are recorded and processed webhook deliveries are idempotent.
 
-## Media storage
+## Media storage (Cloudflare R2)
 
-`POST /api/v1/uploads/sign` returns a short-lived R2 PUT URL after checking MIME type, file size and purpose. Supported: JPEG, PNG, WebP, AVIF up to 12 MB and MP4/WebM up to 150 MB. The client uploads directly to the returned URL and stores the returned public URL with the record. Configure a public R2 custom domain in `CLOUDFLARE_R2_PUBLIC_URL`; keep the bucket private if your app instead proxies signed downloads. Upload records must be created only after upload succeeds.
+`POST /api/v1/uploads/sign` returns a short-lived R2 PUT URL after checking MIME type, file size and purpose. Supported: JPEG, PNG, WebP, AVIF up to 12 MB and MP4/WebM up to 150 MB. The client uploads directly to the returned URL with the returned `Content-Type` header and stores the returned `publicUrl` with the record. Saved media URLs must live under the configured public bucket URL. Upload records must be created only after upload succeeds.
+
+### One-time Cloudflare setup
+
+1. In the Cloudflare dashboard, create an R2 bucket (for example `blook-media`).
+2. Enable public access for the bucket. A custom domain (for example `https://media.blook.cyfek.com`) is recommended for production; the `r2.dev` URL works for development. Set that base URL as `CLOUDFLARE_R2_PUBLIC_URL` (no trailing slash, no object path).
+3. Create an R2 API token with **Object Read & Write** permission scoped to that bucket. Use its Access Key ID and Secret Access Key for `CLOUDFLARE_R2_ACCESS_KEY_ID` and `CLOUDFLARE_R2_SECRET_ACCESS_KEY`. Set `CLOUDFLARE_R2_ACCOUNT_ID` to the Cloudflare account ID and `CLOUDFLARE_R2_BUCKET_NAME` to the bucket name.
+4. Add a CORS policy to the bucket so browsers can upload directly. Include every frontend origin that uploads media (production and preview URLs), and keep `Content-Type` allowed:
+
+```json
+[
+  {
+    "AllowedOrigins": ["http://localhost:3000", "https://blook.cyfek.com", "https://blook-beryl.vercel.app"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+The backend signs uploads with `Content-Type` and `Content-Length` included, so the browser must send exactly the declared file type and size. Uploads fail with a network error if the bucket CORS policy does not allow the frontend origin. If the bucket stays private, the app cannot display returned media URLs and the upload endpoint should instead be extended to proxy signed downloads.
 
 ## Deployment
 
