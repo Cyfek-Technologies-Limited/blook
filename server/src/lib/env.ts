@@ -3,7 +3,7 @@ import { z } from "zod";
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().url().optional(), DIRECT_URL: z.string().url().optional(),
-  BETTER_AUTH_SECRET: z.string().min(32).optional(), BETTER_AUTH_URL: z.string().url().default("http://localhost:3001"),
+  BETTER_AUTH_SECRET: z.string().min(32).optional(), BETTER_AUTH_URL: z.string().url().optional(),
   FRONTEND_URL: z.string().url().default("http://localhost:3000").catch("https://blook.cyfek.com"), CORS_ORIGINS: z.string().default("http://localhost:3000"),
   PAYSTACK_SECRET_KEY: z.string().optional(), PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
   CLOUDINARY_CLOUD_NAME: z.string().optional(), CLOUDINARY_API_KEY: z.string().optional(), CLOUDINARY_API_SECRET: z.string().optional(),
@@ -11,7 +11,14 @@ const schema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(), GOOGLE_CLIENT_SECRET: z.string().optional(), CRON_SECRET: z.string().optional(),
   RESEND_API_KEY: z.string().optional(), AUTH_EMAIL_FROM: z.string().min(3).default("Blook <no-reply@blook.cyfek.com>"),
 });
-export const env = schema.parse(process.env);
+const parsedEnv = schema.parse(process.env);
+// Better Auth builds OAuth redirect URIs from BETTER_AUTH_URL. Browsers only reach the auth
+// routes through the frontend origin (it proxies /api/auth/*), so in production the default
+// must be that public origin rather than localhost, which Google will reject.
+const defaultAuthUrl = parsedEnv.NODE_ENV === "production"
+  ? (process.env.FRONTEND_URL || "https://blook.cyfek.com")
+  : "http://localhost:3001";
+export const env = { ...parsedEnv, BETTER_AUTH_URL: parsedEnv.BETTER_AUTH_URL ?? defaultAuthUrl };
 const developmentPreviewOrigins = env.NODE_ENV === "development"
   ? [process.env.V0_RUNTIME_URL, process.env.V0_DEV_APP_URL, process.env.V0_BUILD_URL, process.env.V0_SANDBOX_URL]
       .filter((origin): origin is string => Boolean(origin))
