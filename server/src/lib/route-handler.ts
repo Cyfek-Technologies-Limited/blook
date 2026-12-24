@@ -11,11 +11,17 @@ export function bindApi(handler: DomainHandler, segments: string[] = []) {
   return async (request: Request, context?: { params: Promise<Record<string, string | string[]>> | Record<string, string | string[]> }) => {
     try {
       const routeParams = context ? await context.params : {};
-      const resolvedSegments = segments.map((segment) => {
+      const resolvedSegments = segments.flatMap((segment) => {
+        const catchAll = /^\[\.\.\.([\w]+)\]$/.exec(segment);
+        if (catchAll) {
+          const value = routeParams[catchAll[1]];
+          if (Array.isArray(value)) return value;
+          return value ? [value] : [];
+        }
         const match = /^\[([\w]+)\]$/.exec(segment);
-        if (!match) return segment;
+        if (!match) return [segment];
         const value = routeParams[match[1]];
-        return Array.isArray(value) ? value.join("/") : value ?? segment;
+        return [Array.isArray(value) ? value.join("/") : value ?? segment];
       });
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
         const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
@@ -24,7 +30,11 @@ export function bindApi(handler: DomainHandler, segments: string[] = []) {
       }
       return (await handler({ request, segments: resolvedSegments })) ?? fail("Route not found", 404, "NOT_FOUND");
     } catch (error) {
-      if (error instanceof z.ZodError) return fail("Request validation failed", 422, "VALIDATION_ERROR", error.flatten());
+      if (error instanceof z.ZodError) {
+        const issue = error.issues[0];
+        const field = issue?.path?.map(String).join(".");
+        return fail(issue ? `${field ? `${field}: ` : ""}${issue.message}` : "Request validation failed", 422, "VALIDATION_ERROR", error.flatten());
+      }
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
         if (error.code === "P2002") return fail("This record already exists", 409, "CONFLICT");
         if (error.code === "P2025") return fail("Record not found", 404, "NOT_FOUND");

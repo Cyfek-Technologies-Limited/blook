@@ -16,6 +16,8 @@ export default function VerifyEmailPage() {
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [verified, setVerified] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [redirectTo, setRedirectTo] = useState('/onboarding');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -26,6 +28,8 @@ export default function VerifyEmailPage() {
     setReturnTo(safeReturnTo(params.get('returnTo')));
     setParamsReady(true);
   }, []);
+
+  const target = returnTo.startsWith('/invite/') ? returnTo : redirectTo;
 
   const verify = async (event: FormEvent) => {
     event.preventDefault();
@@ -39,10 +43,17 @@ export default function VerifyEmailPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ registrationId, code }),
       });
-      const result = await response.json().catch(() => null) as { message?: string } | null;
+      const result = await response.json().catch(() => null) as { message?: string; redirectTo?: string; signedIn?: boolean } | null;
       if (!response.ok) throw new Error(result?.message ?? 'That code could not be verified. Request a new code and try again.');
+      const destination = result?.redirectTo || '/onboarding';
       setVerified(true);
-      setMessage(result?.message ?? 'Your email is verified and your account is ready.');
+      setSignedIn(Boolean(result?.signedIn));
+      setRedirectTo(destination);
+      setMessage(result?.message ?? 'Your email is verified.');
+      if (result?.signedIn) {
+        const nextUrl = returnTo.startsWith('/invite/') ? returnTo : destination;
+        window.setTimeout(() => window.location.assign(nextUrl), 650);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'That code could not be verified. Request a new code and try again.');
     } finally {
@@ -78,10 +89,12 @@ export default function VerifyEmailPage() {
     <a className="auth-brand" href="/"><img src="/blook.png" alt="Blook" /></a>
     <section className="auth-card" aria-labelledby="verify-heading">
       <p className="eyebrow">Email verification</p>
-      <h1 id="verify-heading">{verified ? 'Your account is ready' : 'Check your email'}</h1>
+      <h1 id="verify-heading">{verified ? 'Email verified' : 'Check your email'}</h1>
       <p className="auth-intro">
         {verified
-          ? 'Your email has been confirmed. Sign in to continue to Blook.'
+          ? signedIn
+            ? 'You are signed in. Taking you to the next step of your Blook journey.'
+            : 'Your email has been confirmed. Sign in to continue.'
           : <>Enter the 6-digit code sent to <strong>{email || 'your email address'}</strong>. The code expires in 15 minutes.</>}
       </p>
       {!verified && <form className="auth-form" onSubmit={verify}>
@@ -104,7 +117,7 @@ export default function VerifyEmailPage() {
         {error && <p className="auth-error" role="alert">{error}</p>}
         {message && <p className="auth-message" role="status">{message}</p>}
         <button className="book-button auth-submit" type="submit" disabled={busy || code.length !== 6 || !registrationId}>
-          {busy ? 'Verifying…' : 'Verify email and create account'}
+          {busy ? 'Verifying…' : 'Verify email'}
         </button>
         <button className="auth-mode-toggle" type="button" onClick={resendCode} disabled={resending || !registrationId}>
           {resending ? 'Sending…' : 'Resend code'}
@@ -112,7 +125,9 @@ export default function VerifyEmailPage() {
       </form>}
       {verified && <>
         {message && <p className="auth-message" role="status">{message}</p>}
-        <a className="book-button auth-submit" href={signInUrl}>Continue to sign in</a>
+        {signedIn
+          ? <a className="book-button auth-submit" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }} href={target}>Continue</a>
+          : <a className="book-button auth-submit" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }} href={signInUrl}>Sign in to continue</a>}
       </>}
       {paramsReady && !registrationId && !verified && <p className="auth-error" role="alert">This verification link is invalid. Return to sign up and request a new code.</p>}
       {!verified && <a className="auth-mode-toggle" href="/auth?mode=sign-up">Back to create account</a>}

@@ -63,6 +63,36 @@ export async function sendSignupVerificationCode(to: string, code: string) {
   }
 }
 
+export async function sendStaffInvitationEmail(input: { to: string; businessName: string; role: string; inviteUrl: string }) {
+  if (!env.RESEND_API_KEY) {
+    console.info(`Blook staff invitation (email not configured): ${input.inviteUrl}`);
+    return { sent: false };
+  }
+  const safeUrl = input.inviteUrl.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const safeBusiness = input.businessName.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: emailSender,
+        to: input.to,
+        subject: `You're invited to join ${input.businessName} on Blook`,
+        text: `${input.businessName} invited you to join their team on Blook as ${input.role.toLowerCase()}. Accept the invitation: ${input.inviteUrl} This link expires in 7 days.`,
+        html: `<p>${safeBusiness} invited you to join their team on Blook as ${input.role.toLowerCase()}.</p><p><a href="${safeUrl}">Accept invitation</a></p><p>This link expires in 7 days. If you were not expecting this invitation, you can ignore this email.</p>`,
+      }),
+    });
+    if (!response.ok) {
+      await logResendFailure("Resend staff invitation failed", response);
+      return { sent: false };
+    }
+    return { sent: true };
+  } catch (error) {
+    console.error("Staff invitation email failed", error instanceof Error ? error.message : "unknown error");
+    return { sent: false };
+  }
+}
+
 async function sendAuthEmail(to: string, subject: string, url: string) {
   if (!env.RESEND_API_KEY) {
     if (env.NODE_ENV === "production") throw new APIError("SERVICE_UNAVAILABLE", { message: "Email delivery is temporarily unavailable. Please try again later or continue with Google sign-in." });

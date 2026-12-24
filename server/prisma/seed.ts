@@ -4,13 +4,37 @@ import { PrismaNeon } from "@prisma/adapter-neon";
 
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required to seed the database");
 const prisma = new PrismaClient({ adapter: new PrismaNeon({ connectionString: process.env.DATABASE_URL }) });
-const categories = [
-  ["Braids", "braids", ["Knotless Braids", "Cornrows", "Box Braids"]], ["Wigs", "wigs", ["Wig Installation", "Frontal Installation"]],
-  ["Natural Hair", "natural-hair", ["Locs", "Twists"]], ["Haircuts", "haircuts", ["Fades", "Women’s Haircuts"]],
-  ["Nails", "nails", ["Acrylic Nails", "Gel Nails", "Nail Art"]], ["Lashes", "lashes", ["Classic Lashes", "Volume Lashes"]],
-  ["Makeup", "makeup", ["Bridal Makeup", "Soft Glam"]], ["Brows", "brows", ["Brow Shaping"]],
-  ["Hair Treatments", "hair-treatments", ["Deep Conditioning"]], ["Hair Colouring", "hair-colouring", ["Colour and Highlights"]], ["Other Beauty Services", "other-beauty-services", []],
+
+const serviceCategories = [
+  { name: "Braids", slug: "braids", templates: ["Knotless braids", "Box braids", "Cornrows", "Boho braids", "Passion braids", "Other"] },
+  { name: "Locs", slug: "locs", templates: ["Loc retwist", "Starter locs", "Faux locs", "Loc styling", "Other"] },
+  { name: "Natural Hair", slug: "natural-hair", templates: ["Natural hair styling", "Twist out", "Silk press", "Other"] },
+  { name: "Wigs", slug: "wigs", templates: ["Wig installation", "Wig revamping", "Wig customisation", "Wig styling", "Other"] },
+  { name: "Wig Installation", slug: "wig-installation", templates: ["Wig installation", "Wig revamping", "Wig customisation", "Wig styling", "Other"] },
+  { name: "Weaving", slug: "weaving", templates: ["Sew-in weave", "Closure sew-in", "Weave styling", "Other"] },
+  { name: "Haircuts", slug: "haircuts", templates: ["Haircut", "Fade", "Taper", "Haircut and beard grooming", "Other"] },
+  { name: "Barbing", slug: "barbing", templates: ["Beard trimming", "Beard grooming", "Hairline touch-up", "Hair colouring", "Other"] },
+  { name: "Nails", slug: "nails", templates: ["Acrylic nails", "Gel extensions", "BIAB", "Nail art", "Manicure", "Pedicure", "Nail repairs", "Other"] },
+  { name: "Lashes", slug: "lashes", templates: ["Classic lashes", "Hybrid lashes", "Volume lashes", "Mega volume lashes", "Lash refill", "Lash removal", "Other"] },
+  { name: "Makeup", slug: "makeup", templates: ["Bridal makeup", "Birthday makeup", "Event makeup", "Natural makeup", "Photoshoot makeup", "Other"] },
+  { name: "Brows", slug: "brows", templates: ["Brow shaping", "Brow tinting", "Brow lamination", "Brow grooming", "Other"] },
+  { name: "Skincare", slug: "skincare", templates: ["Facial", "Skin consultation", "Acne treatment", "Body treatment", "Other"] },
+  { name: "Hair Treatments", slug: "hair-treatments", templates: ["Hair washing", "Hair treatment", "Deep conditioning", "Scalp treatment", "Hair steaming", "Other"] },
+  { name: "Hair Colouring", slug: "hair-colouring", templates: ["Colour and highlights", "Root touch-up", "Blonde service", "Other"] },
+  { name: "Other Beauty Services", slug: "other-beauty-services", templates: ["Other"] },
 ] as const;
+
+const professionalCategories = [
+  { name: "Hairstylist", slug: "hairstylist", allowed: ["braids", "locs", "natural-hair", "wigs", "weaving", "hair-treatments", "hair-colouring"] },
+  { name: "Barber", slug: "barber", allowed: ["haircuts", "barbing", "hair-colouring"] },
+  { name: "Nail technician", slug: "nail-technician", allowed: ["nails"] },
+  { name: "Lash technician", slug: "lash-technician", allowed: ["lashes"] },
+  { name: "Makeup artist", slug: "makeup-artist", allowed: ["makeup"] },
+  { name: "Brow artist", slug: "brow-artist", allowed: ["brows"] },
+  { name: "Wig installer", slug: "wig-installer", allowed: ["wigs", "wig-installation"] },
+  { name: "Other", slug: "other-professional", allowed: [] },
+] as const;
+
 const demoVendors = [
   { username: "dev_amara", name: "Amara Demo", email: "amara@example.invalid", businessName: "Amara Braids Studio", slug: "amara-braids-demo", city: "Lagos", state: "Lagos", type: "INDEPENDENT_STYLIST" as const, service: "Boho Knotless Braids", category: "braids", price: 8500000, duration: 240, image: "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=900" },
   { username: "dev_tunde", name: "Tunde Demo", email: "tunde@example.invalid", businessName: "Lekki Fresh Cuts", slug: "lekki-fresh-cuts-demo", city: "Lekki", state: "Lagos", type: "BARBERSHOP" as const, service: "Low Taper Fade", category: "haircuts", price: 1500000, duration: 45, image: "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=900" },
@@ -19,16 +43,45 @@ const demoVendors = [
   { username: "dev_zara", name: "Zara Demo", email: "zara@example.invalid", businessName: "Zara Beauty Room", slug: "zara-beauty-room-demo", city: "Victoria Island", state: "Lagos", type: "MAKEUP_STUDIO" as const, service: "Soft Glam Makeup", category: "makeup", price: 4500000, duration: 90, image: "https://images.unsplash.com/photo-1488426862026-3ee34a7d66df?w=900" },
 ];
 
-async function main() {
+async function seedCatalogue() {
   const categoryIds = new Map<string, string>();
-  for (let i = 0; i < categories.length; i++) {
-    const [name, slug, children] = categories[i]!;
-    const parent = await prisma.category.upsert({ where: { slug }, create: { name, slug, sortOrder: i }, update: { name, sortOrder: i, isActive: true } }); categoryIds.set(slug, parent.id);
-    for (let j = 0; j < children.length; j++) { const childSlug = `${slug}-${children[j]!.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`; const child = await prisma.category.upsert({ where: { slug: childSlug }, create: { name: children[j]!, slug: childSlug, parentId: parent.id, sortOrder: j }, update: { name: children[j]!, parentId: parent.id, sortOrder: j, isActive: true } }); if (j === 0) categoryIds.set(`${slug}-first`, child.id); }
+  for (let i = 0; i < serviceCategories.length; i++) {
+    const entry = serviceCategories[i]!;
+    const category = await prisma.category.upsert({
+      where: { slug: entry.slug },
+      create: { name: entry.name, slug: entry.slug, kind: "SERVICE", sortOrder: i },
+      update: { name: entry.name, kind: "SERVICE", sortOrder: i, isActive: true },
+    });
+    categoryIds.set(entry.slug, category.id);
+    for (let j = 0; j < entry.templates.length; j++) {
+      await prisma.serviceTemplate.upsert({
+        where: { categoryId_name: { categoryId: category.id, name: entry.templates[j]! } },
+        create: { categoryId: category.id, name: entry.templates[j]!, sortOrder: j },
+        update: { sortOrder: j, isActive: true },
+      });
+    }
   }
+  for (let i = 0; i < professionalCategories.length; i++) {
+    const entry = professionalCategories[i]!;
+    await prisma.category.upsert({
+      where: { slug: entry.slug },
+      create: { name: entry.name, slug: entry.slug, kind: "PROFESSIONAL", allowedCategorySlugs: [...entry.allowed], sortOrder: i },
+      update: { name: entry.name, kind: "PROFESSIONAL", allowedCategorySlugs: [...entry.allowed], sortOrder: i, isActive: true },
+    });
+  }
+  await prisma.subscriptionPlan.upsert({
+    where: { slug: "free" },
+    create: { slug: "free", name: "Free launch plan", description: "Blook launch access with no limits while subscriptions are not enabled." },
+    update: { name: "Free launch plan", isActive: true },
+  });
+  return categoryIds;
+}
+
+async function main() {
+  const categoryIds = await seedCatalogue();
   for (const [index, demo] of demoVendors.entries()) {
-    const user = await prisma.user.upsert({ where: { email: demo.email }, create: { username: demo.username, name: demo.name, email: demo.email, isVerified: false, emailVerified: false, role: "VENDOR", image: demo.image }, update: { username: demo.username, name: demo.name, role: "VENDOR" } });
-    const vendor = await prisma.vendor.upsert({ where: { userId: user.id }, create: { userId: user.id, businessName: demo.businessName, slug: demo.slug, businessType: demo.type, description: `Development demo profile for ${demo.businessName}. Replace with real business details.`, verificationStatus: "APPROVED", profileImage: demo.image }, update: { businessName: demo.businessName, isActive: true } });
+    const user = await prisma.user.upsert({ where: { email: demo.email }, create: { username: demo.username, name: demo.name, email: demo.email, isVerified: false, emailVerified: false, role: "VENDOR", image: demo.image, onboardingStatus: "COMPLETED", onboardingCompletedAt: new Date() }, update: { username: demo.username, name: demo.name, role: "VENDOR" } });
+    const vendor = await prisma.vendor.upsert({ where: { userId: user.id }, create: { userId: user.id, businessName: demo.businessName, slug: demo.slug, businessType: demo.type, profileType: "BUSINESS", description: `Development demo profile for ${demo.businessName}. Replace with real business details.`, verificationStatus: "APPROVED", isPublished: true, onboardingCompleted: true, profileImage: demo.image }, update: { businessName: demo.businessName, isActive: true, isPublished: true, onboardingCompleted: true } });
     const location = await prisma.vendorLocation.upsert({ where: { id: `seed-location-${index}` }, create: { id: `seed-location-${index}`, vendorId: vendor.id, name: `${demo.city} studio`, address: `Demo address, ${demo.city}`, city: demo.city, state: demo.state, isPrimary: true }, update: { vendorId: vendor.id, name: `${demo.city} studio`, city: demo.city } });
     const catId = categoryIds.get(demo.category)!;
     const service = await prisma.service.upsert({ where: { id: `seed-service-${index}` }, create: { id: `seed-service-${index}`, vendorId: vendor.id, categoryId: catId, name: demo.service, description: "Development sample service. Pricing is stored in kobo.", price: demo.price, durationMinutes: demo.duration, depositPercentage: 10, image: demo.image }, update: { vendorId: vendor.id, categoryId: catId, name: demo.service, price: demo.price, isActive: true } });
@@ -48,6 +101,6 @@ async function main() {
   await prisma.review.upsert({ where: { bookingId: "seed-completed-booking" }, create: { bookingId: "seed-completed-booking", customerId: customer.id, vendorId: firstVendor.id, rating: 5, comment: "A lovely development example review.", status: "PUBLISHED" }, update: { rating: 5, comment: "A lovely development example review." } });
   const rating = await prisma.review.aggregate({ where: { vendorId: firstVendor.id, status: "PUBLISHED" }, _avg: { rating: true }, _count: true });
   await prisma.vendor.update({ where: { id: firstVendor.id }, data: { averageRating: rating._avg.rating ?? 0, totalReviews: rating._count } });
-  console.info("Seeded Blook development categories and demo profiles. Demo users have no login credentials and are not verified.");
+  console.info("Seeded Blook categories, service templates, plans, and demo profiles. Demo users have no login credentials and are not verified.");
 }
 main().finally(() => prisma.$disconnect());

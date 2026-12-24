@@ -268,6 +268,7 @@ export async function verifySignupCode(request: Request) {
       where: { email: signupData.email },
       select: { id: true, username: true, emailVerified: true, createdAt: true },
     });
+    let verifiedUserId: string;
 
     if (existing) {
       if (existing.emailVerified || existing.username !== signupData.username || existing.createdAt < challenge.createdAt) {
@@ -275,6 +276,7 @@ export async function verifySignupCode(request: Request) {
         return duplicateResponse("email");
       }
       await prisma.user.update({ where: { id: existing.id }, data: { emailVerified: true } });
+      verifiedUserId = existing.id;
     } else {
       const existingUsername = await prisma.user.findUnique({
         where: { username: signupData.username },
@@ -328,10 +330,39 @@ export async function verifySignupCode(request: Request) {
         return json("We couldn't finish creating your account. Please try again.", 500);
       }
       await prisma.user.update({ where: { id: createdUser.id }, data: { emailVerified: true } });
+      verifiedUserId = createdUser.id;
     }
 
     await prisma.verification.deleteMany({ where: { id: challenge.id } });
-    return json("Your email is verified and your account is ready. You can sign in now.", 201);
+
+    let sessionResponse: Response | null = null;
+    try {
+      const signIn = await auth.api.signInEmail({
+        body: { email: signupData.email, password: signupData.password },
+        headers: request.headers,
+        asResponse: true,
+      });
+      if (signIn.ok) sessionResponse = signIn;
+    } catch (error) {
+      console.error("Post-verification sign-in failed", error instanceof Error ? error.message : "unknown error");
+    }
+
+    const { resolveOnboardingState } = await import("@/lib/onboarding");
+    const onboarding = await resolveOnboardingState(verifiedUserId);
+    const response = NextResponse.json(
+      {
+        message: "Your email is verified. Taking you to onboarding…",
+        redirectTo: onboarding.destination,
+        signedIn: Boolean(sessionResponse),
+      },
+      { status: 201 }
+    );
+    if (sessionResponse) {
+      for (const cookie of sessionResponse.headers.getSetCookie()) {
+        response.headers.append("set-cookie", cookie);
+      }
+    }
+    return response;
   } catch (error) {
     console.error("Signup verification failed", error instanceof Error ? error.message : "unknown error");
     return json("We couldn't verify your code. Please try again later.", 500);

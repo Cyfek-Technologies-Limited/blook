@@ -160,7 +160,7 @@ export default function Home() {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: 'google', callbackURL: window.location.origin }),
+        body: JSON.stringify({ provider: 'google', callbackURL: `${window.location.origin}/auth/continue` }),
       });
       const result = await response.json().catch(() => null) as { url?: string; message?: string; error?: { message?: string } } | null;
       if (!response.ok || !result?.url) throw new Error(result?.message ?? result?.error?.message ?? 'Google sign-in is not available right now.');
@@ -205,7 +205,7 @@ export default function Home() {
         timer = window.setTimeout(() => {
           if (sessionStorage.getItem('blook-auth-prompt-dismissed')) return;
           const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-          if (googleClientId) showGoogleOneTap(googleClientId, () => window.location.reload(), () => setShowGooglePrompt(true), message => { setNotice(message); setShowGooglePrompt(true); });
+          if (googleClientId) showGoogleOneTap(googleClientId, () => window.location.assign('/auth/continue'), () => setShowGooglePrompt(true), message => { setNotice(message); setShowGooglePrompt(true); });
           else setShowGooglePrompt(true);
         }, 10_000);
       })
@@ -215,7 +215,7 @@ export default function Home() {
         timer = window.setTimeout(() => {
           if (sessionStorage.getItem('blook-auth-prompt-dismissed')) return;
           const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-          if (googleClientId) showGoogleOneTap(googleClientId, () => window.location.reload(), () => setShowGooglePrompt(true), message => { setNotice(message); setShowGooglePrompt(true); });
+          if (googleClientId) showGoogleOneTap(googleClientId, () => window.location.assign('/auth/continue'), () => setShowGooglePrompt(true), message => { setNotice(message); setShowGooglePrompt(true); });
           else setShowGooglePrompt(true);
         }, 10_000);
       });

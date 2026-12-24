@@ -20,7 +20,18 @@ const endpoint = bindApi(async ({ request }) => {
   if (request.method === "GET") {
     const vendor = await prisma.vendor.findUnique({
       where: { userId: auth.user.id },
-      include: { locations: true, services: true, hours: true },
+      include: {
+        primaryCategory: true,
+        serviceCategories: { where: { kind: "SERVICE", isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] },
+        locations: { where: { isActive: true }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] },
+        services: { orderBy: { createdAt: "asc" }, include: { category: true, staff: { select: { id: true, name: true } } } },
+        hours: { orderBy: { dayOfWeek: "asc" } },
+        staff: {
+          where: { isActive: true },
+          orderBy: { createdAt: "asc" },
+          include: { services: { select: { id: true, name: true } }, hours: { orderBy: { dayOfWeek: "asc" } } },
+        },
+      },
     });
     return ok(vendor);
   }

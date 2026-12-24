@@ -13,6 +13,34 @@ enum UserRole {
   ADMIN
 }
 
+enum AccountPurpose {
+  CUSTOMER
+  PROFESSIONAL
+  BUSINESS
+}
+
+enum OnboardingStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ProviderType {
+  PROFESSIONAL
+  BUSINESS
+}
+
+enum PricingType {
+  FIXED
+  STARTING_FROM
+  CONSULTATION
+}
+
+enum CategoryKind {
+  SERVICE
+  PROFESSIONAL
+}
+
 enum BusinessType {
   INDEPENDENT_STYLIST
   SALON
@@ -106,12 +134,17 @@ model User {
   role                     UserRole                  @default(CUSTOMER)
   isVerified               Boolean                   @default(false)
   isActive                 Boolean                   @default(true)
+  accountPurpose           AccountPurpose?
+  onboardingStatus         OnboardingStatus          @default(NOT_STARTED)
+  onboardingStep           Int                       @default(0)
+  onboardingCompletedAt    DateTime?
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   accounts                 Account[]
   sessions                 Session[]
   vendor                   Vendor?
-  staff                    VendorStaff?
+  customerProfile          CustomerProfile?
+  staff                    VendorStaff[]
   likes                    PostLike[]
   comments                 Comment[]
   savedPosts               SavedPost[]
@@ -185,15 +218,27 @@ model Vendor {
   businessEmail      String?
   businessPhone      String?
   businessType       BusinessType            @default(INDEPENDENT_STYLIST)
+  profileType        ProviderType            @default(BUSINESS)
+  registeredName     String?
+  website            String?
+  primaryCategoryId  String?
+  workArrangements   String[]                @default([])
+  yearsExperience    Int?
   timezone           String                  @default("Africa/Lagos")
   verificationStatus VerificationStatus      @default(PENDING)
   averageRating      Float                   @default(0)
   totalReviews       Int                     @default(0)
   totalBookings      Int                     @default(0)
+  profileViews       Int                     @default(0)
+  onboardingStep     Int                     @default(0)
+  onboardingCompleted Boolean                @default(false)
+  isPublished        Boolean                 @default(false)
   isActive           Boolean                 @default(true)
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
   user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  primaryCategory    Category?               @relation("ProfessionalPrimaryCategory", fields: [primaryCategoryId], references: [id], onDelete: SetNull)
+  serviceCategories  Category[]              @relation("ProviderServiceCategories")
   locations          VendorLocation[]
   staff              VendorStaff[]
   services           Service[]
@@ -205,10 +250,12 @@ model Vendor {
   reviews            Review[]
   hours              BusinessHour[]
   exceptions         AvailabilityException[]
+  entitlements       AccountEntitlement[]
 
   @@index([businessName])
   @@index([verificationStatus, isActive])
   @@index([averageRating])
+  @@index([profileType, isPublished])
 }
 
 model VendorLocation {
@@ -216,6 +263,7 @@ model VendorLocation {
   vendorId  String
   name      String
   address   String
+  area      String?
   city      String
   state     String
   country   String        @default("Nigeria")
@@ -235,42 +283,59 @@ model VendorLocation {
 }
 
 model VendorStaff {
-  id          String        @id @default(cuid())
-  vendorId    String
-  userId      String?       @unique
-  name        String
-  email       String?
-  phoneNumber String?
-  role        String        @default("PROFESSIONAL")
-  isActive    Boolean       @default(true)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  vendor      Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
-  user        User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  bookings    Booking[]
-  holds       BookingHold[]
-  hours       StaffHour[]
+  id              String        @id @default(cuid())
+  vendorId        String
+  userId          String?
+  name            String
+  email           String?
+  phoneNumber     String?
+  role            String        @default("STAFF")
+  title           String?
+  profileImage    String?
+  isActive        Boolean       @default(true)
+  inviteTokenHash String?       @unique
+  inviteExpiresAt DateTime?
+  invitedAt       DateTime?
+  acceptedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  vendor          Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bookings        Booking[]
+  holds           BookingHold[]
+  hours           StaffHour[]
+  services        Service[]     @relation("StaffServices")
+  portfolioPosts  Post[]        @relation("PostStaff")
 
+  @@unique([vendorId, userId])
   @@index([vendorId, isActive])
+  @@index([userId, isActive])
+  @@index([email])
 }
 
 model Category {
-  id          String     @id @default(cuid())
-  name        String
-  slug        String     @unique
-  description String?    @db.Text
-  image       String?
-  parentId    String?
-  isActive    Boolean    @default(true)
-  sortOrder   Int        @default(0)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children    Category[] @relation("CategoryTree")
-  services    Service[]
-  posts       Post[]
+  id                    String             @id @default(cuid())
+  name                  String
+  slug                  String             @unique
+  description           String?            @db.Text
+  image                 String?
+  parentId              String?
+  kind                  CategoryKind       @default(SERVICE)
+  allowedCategorySlugs  String[]           @default([])
+  isActive              Boolean            @default(true)
+  sortOrder             Int                @default(0)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  parent                Category?          @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children              Category[]         @relation("CategoryTree")
+  services              Service[]
+  posts                 Post[]
+  professionalProfiles  Vendor[]           @relation("ProfessionalPrimaryCategory")
+  vendors               Vendor[]           @relation("ProviderServiceCategories")
+  templates             ServiceTemplate[]
 
   @@index([parentId, isActive, sortOrder])
+  @@index([kind, isActive, sortOrder])
 }
 
 model Service {
@@ -280,6 +345,7 @@ model Service {
   name                   String
   description            String?       @db.Text
   price                  Int
+  pricingType            PricingType   @default(FIXED)
   currency               String        @default("NGN")
   durationMinutes        Int
   preparationTimeMinutes Int           @default(0)
@@ -294,6 +360,7 @@ model Service {
   posts                  Post[]
   bookings               Booking[]
   holds                  BookingHold[]
+  staff                  VendorStaff[] @relation("StaffServices")
 
   @@index([vendorId, isActive])
   @@index([categoryId, price])
@@ -305,6 +372,7 @@ model Post {
   serviceId  String?
   categoryId String
   locationId String?
+  staffId    String?
   caption    String?         @db.Text
   status     PostStatus      @default(DRAFT)
   createdAt  DateTime        @default(now())
@@ -313,6 +381,7 @@ model Post {
   service    Service?        @relation(fields: [serviceId], references: [id], onDelete: SetNull)
   category   Category        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   location   VendorLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  staff      VendorStaff?    @relation("PostStaff", fields: [staffId], references: [id], onDelete: SetNull)
   media      PostMedia[]
   likes      PostLike[]
   comments   Comment[]
@@ -449,25 +518,29 @@ model BookingHold {
 }
 
 model BusinessHour {
-  id        String  @id @default(cuid())
-  vendorId  String
-  dayOfWeek Int
-  openTime  String
-  closeTime String
-  isClosed  Boolean @default(false)
-  vendor    Vendor  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  id         String  @id @default(cuid())
+  vendorId   String
+  dayOfWeek  Int
+  openTime   String
+  closeTime  String
+  breakStart String?
+  breakEnd   String?
+  isClosed   Boolean @default(false)
+  vendor     Vendor  @relation(fields: [vendorId], references: [id], onDelete: Cascade)
 
   @@unique([vendorId, dayOfWeek])
 }
 
 model StaffHour {
-  id        String      @id @default(cuid())
-  staffId   String
-  dayOfWeek Int
-  openTime  String
-  closeTime String
-  isClosed  Boolean     @default(false)
-  staff     VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  id         String      @id @default(cuid())
+  staffId    String
+  dayOfWeek  Int
+  openTime   String
+  closeTime  String
+  breakStart String?
+  breakEnd   String?
+  isClosed   Boolean     @default(false)
+  staff      VendorStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
 
   @@unique([staffId, dayOfWeek])
 }
@@ -622,3 +695,68 @@ model PlatformSetting {
   value     Json
   updatedAt DateTime @updatedAt
 }
+
+model CustomerProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  firstName           String
+  lastName            String
+  city                String?
+  state               String?
+  country             String   @default("Nigeria")
+  bio                 String?  @db.Text
+  image               String?
+  interests           String[] @default([])
+  timezone            String   @default("Africa/Lagos")
+  onboardingCompleted Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([city, state])
+}
+
+model ServiceTemplate {
+  id         String   @id @default(cuid())
+  categoryId String
+  name       String
+  sortOrder  Int      @default(0)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, name])
+  @@index([categoryId, isActive, sortOrder])
+}
+
+model SubscriptionPlan {
+  id                String               @id @default(cuid())
+  slug              String               @unique
+  name              String
+  description       String?              @db.Text
+  maxCategories     Int?
+  maxStaff          Int?
+  maxActiveServices Int?
+  maxPortfolioPosts Int?
+  advancedAnalytics Boolean              @default(false)
+  premiumVisibility Boolean              @default(false)
+  isActive          Boolean              @default(true)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  entitlements      AccountEntitlement[]
+}
+
+model AccountEntitlement {
+  id        String           @id @default(cuid())
+  vendorId  String
+  planId    String
+  status    String           @default("ACTIVE")
+  startedAt DateTime         @default(now())
+  endsAt    DateTime?
+  vendor    Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([vendorId, status])
+}
+
