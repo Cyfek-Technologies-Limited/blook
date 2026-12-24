@@ -13,9 +13,14 @@ function normalizeBaseUrl(raw: string | undefined) {
   }
 }
 
+// The S3 API endpoint is authenticated and never serves objects publicly, so it cannot be a bucket's public URL.
+const R2_S3_API_HOST = /\.r2\.cloudflarestorage\.com$/i;
+
 /** Public base URL of the Cloudflare R2 bucket, normalized without a trailing slash. */
 export function r2PublicBaseUrl() {
-  return normalizeBaseUrl(env.CLOUDFLARE_R2_PUBLIC_URL);
+  const base = normalizeBaseUrl(env.CLOUDFLARE_R2_PUBLIC_URL);
+  if (!base) return null;
+  return R2_S3_API_HOST.test(new URL(base).hostname) ? null : base;
 }
 
 /** True only for URLs that point inside the app's own Cloudflare R2 public bucket. */

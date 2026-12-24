@@ -36,13 +36,15 @@ function storage(): R2Storage {
   const accessKeyId = env.CLOUDFLARE_R2_ACCESS_KEY_ID?.trim();
   const secretAccessKey = env.CLOUDFLARE_R2_SECRET_ACCESS_KEY?.trim();
   const bucketName = env.CLOUDFLARE_R2_BUCKET_NAME?.trim();
+  const rawPublicUrl = env.CLOUDFLARE_R2_PUBLIC_URL?.trim();
   const publicBaseUrl = r2PublicBaseUrl();
   const missing = [
     !accountId && "CLOUDFLARE_R2_ACCOUNT_ID",
     !accessKeyId && "CLOUDFLARE_R2_ACCESS_KEY_ID",
     !secretAccessKey && "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
     !bucketName && "CLOUDFLARE_R2_BUCKET_NAME",
-    !publicBaseUrl && "CLOUDFLARE_R2_PUBLIC_URL",
+    !rawPublicUrl && "CLOUDFLARE_R2_PUBLIC_URL",
+    rawPublicUrl && !publicBaseUrl && "CLOUDFLARE_R2_PUBLIC_URL (must be the bucket's public r2.dev or custom-domain URL, not the S3 API endpoint)",
   ].filter((name): name is string => Boolean(name));
   if (missing.length || !accountId || !accessKeyId || !secretAccessKey || !bucketName || !publicBaseUrl) {
     console.error("[storage] Cloudflare R2 is not configured; missing:", missing.join(", "));
