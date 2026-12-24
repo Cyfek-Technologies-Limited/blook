@@ -1,8 +1,10 @@
+import { randomInt } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "./prisma";
 import { allowedOrigins, env } from "./env";
+import { USERNAME_PATTERN, usernameBaseFromProfile, usernameCandidate } from "./username";
 
 if (!env.BETTER_AUTH_SECRET) throw new Error("BETTER_AUTH_SECRET must be set (at least 32 characters)");
 
@@ -22,6 +24,21 @@ async function logResendFailure(context: string, response: Response) {
   });
 }
 
+// Social sign-up (Google) has no username field, so derive one from the profile.
+async function allocateUsername(email: string | null | undefined, name: string | null | undefined) {
+  const base = usernameBaseFromProfile(email, name);
+  if (await isUsernameAvailable(base)) return base;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const candidate = usernameCandidate(base, randomInt(1000, 10000).toString());
+    if (USERNAME_PATTERN.test(candidate) && await isUsernameAvailable(candidate)) return candidate;
+  }
+  throw new APIError("INTERNAL_SERVER_ERROR", { message: "We couldn't create a username for this account. Please try again." });
+}
+
+async function isUsernameAvailable(username: string) {
+  return (await prisma.user.findUnique({ where: { username }, select: { id: true } })) === null;
+}
+
 export const auth = betterAuth({
   appName: "Blook",
   baseURL: env.BETTER_AUTH_URL,
@@ -31,7 +48,17 @@ export const auth = betterAuth({
   emailAndPassword: { enabled: true, requireEmailVerification: true, sendResetPassword: async ({ user, url }) => sendAuthEmail(user.email, "Reset your Blook password", url) },
   emailVerification: { sendOnSignUp: false, autoSignInAfterVerification: true, sendVerificationEmail: async ({ user, url }) => sendAuthEmail(user.email, "Verify your Blook email", url) },
   socialProviders: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } } : {},
-  user: { additionalFields: { username: { type: "string", required: true, input: true }, role: { type: "string", required: false, defaultValue: "CUSTOMER", input: false }, phoneNumber: { type: "string", required: false, input: true }, bio: { type: "string", required: false, input: true } } },
+  user: { additionalFields: { username: { type: "string", required: false, input: true }, role: { type: "string", required: false, defaultValue: "CUSTOMER", input: false }, phoneNumber: { type: "string", required: false, input: true }, bio: { type: "string", required: false, input: true } } },
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => {
+          if (typeof user.username === "string" && user.username.trim()) return;
+          return { data: { username: await allocateUsername(user.email, user.name) } };
+        },
+      },
+    },
+  },
   advanced: {
     useSecureCookies: env.NODE_ENV === "production",
     ...(env.NODE_ENV === "development" ? {
