@@ -20,6 +20,11 @@ import {
 import type { Params } from "@/modules/api";
 
 const mediaUrl = z.url().refine(isManagedMediaUrl, "Upload media to Blook storage before saving it");
+// Optional profile images tolerate any URL (e.g. an external OAuth avatar) and only persist Blook-hosted ones.
+const optionalImageUrl = z.string().trim().max(2048).nullable().optional();
+function managedImageOrNull(value: string | null | undefined) {
+  return value && isManagedMediaUrl(value) ? value : null;
+}
 const timeText = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM times");
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 const optionalUrlText = z.string().trim().max(300).nullable().optional();
@@ -426,7 +431,7 @@ async function customerOnboarding(request: Request) {
         state: "",
         country: "Nigeria",
         bio: null,
-        image: auth.user.image ?? null,
+        image: managedImageOrNull(auth.user.image),
         interests: [],
         onboardingCompleted: false,
       },
@@ -442,9 +447,10 @@ async function customerOnboarding(request: Request) {
       state: optionalText(100),
       country: z.string().trim().min(2).max(80).default("Nigeria"),
       bio: optionalText(1000),
-      image: mediaUrl.nullable().optional(),
+      image: optionalImageUrl,
       interests: z.array(z.enum(CUSTOMER_INTERESTS)).max(CUSTOMER_INTERESTS.length).default([]),
     }).parse(await body(request));
+    const profileImage = managedImageOrNull(input.image);
 
     const profile = await prisma.$transaction(async (tx) => {
       const saved = await tx.customerProfile.upsert({
@@ -457,7 +463,7 @@ async function customerOnboarding(request: Request) {
           state: input.state ?? null,
           country: input.country,
           bio: input.bio ?? null,
-          image: input.image ?? null,
+          image: profileImage,
           interests: input.interests,
           onboardingCompleted: true,
         },
@@ -468,7 +474,7 @@ async function customerOnboarding(request: Request) {
           state: input.state ?? null,
           country: input.country,
           bio: input.bio ?? null,
-          ...(input.image !== undefined ? { image: input.image } : {}),
+          ...(input.image !== undefined ? { image: profileImage } : {}),
           interests: input.interests,
           onboardingCompleted: true,
         },
@@ -479,7 +485,7 @@ async function customerOnboarding(request: Request) {
           onboardingStatus: "COMPLETED",
           onboardingCompletedAt: new Date(),
           onboardingStep: 1,
-          ...(input.image ? { image: input.image } : {}),
+          ...(profileImage ? { image: profileImage } : {}),
         },
       });
       return saved;
