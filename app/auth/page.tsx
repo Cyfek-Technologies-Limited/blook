@@ -76,9 +76,21 @@ export default function AuthPage() {
     let cancelled = false;
     fetch("/api/auth/get-session", { credentials: "same-origin" })
       .then((response) => response.json())
-      .then((result) => {
-        if (!cancelled && (result?.user || result?.session))
-          window.location.replace(safeReturnTo(params.get("returnTo")));
+      .then(async (result) => {
+        if (cancelled || !(result?.user || result?.session)) return;
+        const requested = safeReturnTo(params.get("returnTo"));
+        if (requested !== "/") {
+          window.location.replace(requested);
+          return;
+        }
+        try {
+          const statusResponse = await fetch("/api/backend/v1/onboarding/status", { credentials: "same-origin" });
+          const statusResult = await statusResponse.json().catch(() => null) as { success?: boolean; data?: { onboarding?: { destination?: string } } } | null;
+          const destination = statusResult?.success ? statusResult.data?.onboarding?.destination : undefined;
+          if (!cancelled) window.location.replace(destination || "/onboarding");
+        } catch {
+          if (!cancelled) window.location.replace("/onboarding");
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -130,7 +142,19 @@ export default function AuthPage() {
               "We couldn’t sign you in. Check your email and password, then try again."
             )
           );
-        window.location.assign(returnTo);
+        if (returnTo !== "/") {
+          window.location.assign(returnTo);
+          return;
+        }
+        let destination = "/onboarding";
+        try {
+          const statusResponse = await fetch("/api/backend/v1/onboarding/status", { credentials: "same-origin" });
+          const statusResult = await statusResponse.json().catch(() => null) as { success?: boolean; data?: { onboarding?: { destination?: string } } } | null;
+          if (statusResult?.success && statusResult.data?.onboarding?.destination) destination = statusResult.data.onboarding.destination;
+        } catch {
+          destination = "/onboarding";
+        }
+        window.location.assign(destination);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Authentication failed.");
@@ -150,7 +174,7 @@ export default function AuthPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: "google",
-          callbackURL: `${window.location.origin}${returnTo}`,
+          callbackURL: `${window.location.origin}/auth/continue?returnTo=${encodeURIComponent(returnTo)}`,
         }),
       });
       const result = (await response.json().catch(() => null)) as {

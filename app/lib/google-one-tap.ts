@@ -46,7 +46,7 @@ export async function showGoogleOneTap(clientId: string, onSignedIn: () => void,
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ provider: 'google', idToken: { token: credential }, callbackURL: window.location.origin }),
+            body: JSON.stringify({ provider: 'google', idToken: { token: credential }, callbackURL: `${window.location.origin}/auth/continue` }),
           });
           const result = await response.json().catch(() => null) as { message?: string; error?: { message?: string } } | null;
           if (!response.ok) throw new Error(result?.message ?? result?.error?.message ?? 'Google sign-in failed.');
