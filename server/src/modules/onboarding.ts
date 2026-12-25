@@ -66,18 +66,6 @@ function validateHours(hours: z.infer<typeof hourSchema>[]) {
   return null;
 }
 
-const serviceInputSchema = z.object({
-  id: z.string().min(1).optional(),
-  name: z.string().trim().min(2, "Service name is required").max(120),
-  categoryId: z.string().min(1).optional(),
-  description: optionalText(3000),
-  price: z.number().int().min(0).max(2_000_000_000).optional(),
-  pricingType: z.enum(["FIXED", "STARTING_FROM", "CONSULTATION"]).optional(),
-  durationMinutes: z.number().int().min(5).max(1440).optional(),
-  image: mediaUrl.nullable().optional(),
-  isActive: z.boolean().optional(),
-});
-
 const portfolioMediaSchema = z.object({
   mediaUrl,
   thumbnailUrl: mediaUrl.optional(),
@@ -172,79 +160,6 @@ async function markOnboardingStep(userId: string, step: number) {
   if (user.onboardingStep < step) data.onboardingStep = step;
   if (user.accountPurpose !== "PROFESSIONAL" && user.accountPurpose !== "BUSINESS") return;
   await prisma.user.update({ where: { id: userId }, data });
-}
-
-async function saveServicesForVendor(vendor: { id: string; profileType: "PROFESSIONAL" | "BUSINESS"; primaryCategoryId: string | null }, inputs: z.infer<typeof serviceInputSchema>[]) {
-  const allowed = await allowedCategoriesForProvider(vendor);
-  const allowedIds = new Set(allowed.map((category) => category.id));
-  if (!allowed.length) {
-    return { error: fail("Choose your service categories before adding services.", 409, "NO_SERVICE_CATEGORIES") } as const;
-  }
-  const existing = await prisma.service.findMany({ where: { vendorId: vendor.id }, select: { id: true, name: true, categoryId: true, pricingType: true, price: true } });
-  const existingById = new Map(existing.map((service) => [service.id, service]));
-  const savedIds: string[] = [];
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      for (const input of inputs) {
-        const categoryId = input.categoryId ?? allowed[0]!.id;
-      if (!allowedIds.has(categoryId)) {
-        const blocked = await tx.category.findUnique({ where: { id: categoryId }, select: { name: true } });
-        throw Object.assign(new Error(`Your ${vendor.profileType === "PROFESSIONAL" ? "professional category" : "selected business categories"} do not allow ${blocked?.name ?? "that"} services.`), { code: "CATEGORY_NOT_ALLOWED" });
-      }
-      const pricingType = input.pricingType ?? (input.price === undefined ? "CONSULTATION" : "FIXED");
-      const price = pricingType === "CONSULTATION" ? 0 : (input.price ?? 0);
-      const base = {
-        categoryId,
-        name: input.name,
-        ...(input.description !== undefined ? { description: input.description } : {}),
-        price,
-        pricingType,
-        ...(input.durationMinutes !== undefined ? { durationMinutes: input.durationMinutes } : {}),
-        ...(input.image !== undefined ? { image: input.image } : {}),
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      };
-      if (input.id) {
-        const owned = existingById.get(input.id);
-        if (!owned) throw Object.assign(new Error("Service not found"), { code: "SERVICE_NOT_FOUND" });
-        const updated = await tx.service.update({ where: { id: input.id }, data: base });
-        savedIds.push(updated.id);
-      } else {
-        const duplicate = existing.find((service) => service.name.toLowerCase() === input.name.toLowerCase() && !savedIds.includes(service.id));
-        if (duplicate) {
-          const updated = await tx.service.update({ where: { id: duplicate.id }, data: base });
-          savedIds.push(updated.id);
-          duplicate.categoryId = categoryId;
-        } else {
-          const created = await tx.service.create({
-            data: {
-              vendorId: vendor.id,
-              categoryId,
-              name: input.name,
-              description: input.description ?? null,
-              price: base.price,
-              pricingType,
-              durationMinutes: input.durationMinutes ?? 60,
-              currency: "NGN",
-              depositPercentage: 10,
-              image: input.image ?? null,
-              isActive: input.isActive ?? true,
-            },
-          });
-          existing.push({ id: created.id, name: created.name, categoryId: created.categoryId, pricingType: created.pricingType, price: created.price });
-          savedIds.push(created.id);
-        }
-      }
-      }
-    });
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if (code === "CATEGORY_NOT_ALLOWED") return { error: fail((error as Error).message, 403, "CATEGORY_NOT_ALLOWED") } as const;
-    if (code === "SERVICE_NOT_FOUND") return { error: fail("One or more services were not found.", 404, "SERVICE_NOT_FOUND") } as const;
-    throw error;
-  }
-
-  return { savedIds } as const;
 }
 
 async function savePortfolioPosts(
@@ -672,8 +587,8 @@ async function businessOnboarding(request: Request, segments: string[]) {
     if (!vendor.serviceCategories.length) return fail("Select at least one service category.", 422, "VALIDATION_ERROR");
 
     await prisma.$transaction(async (tx) => {
-      await tx.vendor.update({ where: { id: vendor.id }, data: { onboardingCompleted: true, onboardingStep: 7, verificationStatus: "APPROVED", isPublished: true, isActive: true } });
-      await tx.user.update({ where: { id: auth.user.id }, data: { onboardingStatus: "COMPLETED", onboardingCompletedAt: new Date(), onboardingStep: 7, accountPurpose: "BUSINESS", role: "VENDOR" } });
+      await tx.vendor.update({ where: { id: vendor.id }, data: { onboardingCompleted: true, onboardingStep: 6, verificationStatus: "APPROVED", isPublished: true, isActive: true } });
+      await tx.user.update({ where: { id: auth.user.id }, data: { onboardingStatus: "COMPLETED", onboardingCompletedAt: new Date(), onboardingStep: 6, accountPurpose: "BUSINESS", role: "VENDOR" } });
     });
     return ok({ destination: "/business/dashboard", slug: vendor.slug });
   }
@@ -687,7 +602,7 @@ async function businessOnboarding(request: Request, segments: string[]) {
   if (!segments.length && request.method === "PUT") {
     if (state.status === "COMPLETED") return fail("Your onboarding is already complete. Update your business from dashboard settings.", 409, "ONBOARDING_COMPLETE");
     const raw = (await body(request)) as { step?: unknown; data?: unknown };
-    const step = z.number().int().min(1).max(6).parse(raw.step);
+    const step = z.number().int().min(1).max(5).parse(raw.step);
     const data = raw.data ?? {};
     let vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } });
 
@@ -699,7 +614,7 @@ async function businessOnboarding(request: Request, segments: string[]) {
         country: z.string().trim().min(2, "Country is required").max(80),
         state: z.string().trim().min(1, "State is required").max(100),
         city: z.string().trim().min(1, "City is required").max(100),
-        area: z.string().trim().min(1, "Area or neighbourhood is required").max(120),
+        address: z.string().trim().min(1, "Street address is required").max(300),
         description: optionalText(5000),
         logo: mediaUrl.nullable().optional(),
         cover: mediaUrl.nullable().optional(),
@@ -727,7 +642,7 @@ async function businessOnboarding(request: Request, segments: string[]) {
             onboardingStep: 1,
             timezone: "Africa/Lagos",
             locations: {
-              create: { name: `${input.publicName} location`, address: `${input.area}, ${input.city}`, area: input.area, city: input.city, state: input.state, country: input.country, isPrimary: true },
+              create: { name: `${input.publicName} location`, address: input.address, city: input.city, state: input.state, country: input.country, isPrimary: true },
             },
           },
         });
@@ -751,7 +666,7 @@ async function businessOnboarding(request: Request, segments: string[]) {
               onboardingStep: Math.max(currentOnboardingStep, 1),
             },
           });
-          const locationData = { address: `${input.area}, ${input.city}`, area: input.area, city: input.city, state: input.state, country: input.country, isPrimary: true, isActive: true };
+          const locationData = { address: input.address, area: null, city: input.city, state: input.state, country: input.country, isPrimary: true, isActive: true };
           if (primaryLocation) await tx.vendorLocation.update({ where: { id: primaryLocation.id }, data: locationData });
           else await tx.vendorLocation.create({ data: { ...locationData, vendorId: currentVendorId, name: `${input.publicName} location` } });
         });
@@ -777,26 +692,8 @@ async function businessOnboarding(request: Request, segments: string[]) {
       }
 
       if (step === 3) {
-        const input = z.object({ services: z.array(serviceInputSchema).max(100).default([]) }).parse(data);
-        if (input.services.length) {
-          const result = await saveServicesForVendor(vendor, input.services);
-          if ("error" in result) return result.error;
-        }
-        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 3) } });
-      }
-
-      if (step === 4) {
         const input = z.object({
-          location: z.object({
-            name: optionalText(120),
-            address: optionalText(300),
-            area: optionalText(120),
-            city: z.string().trim().min(1, "City is required").max(100),
-            state: z.string().trim().min(1, "State is required").max(100),
-            country: z.string().trim().min(2, "Country is required").max(80),
-            latitude: z.number().min(-90).max(90).nullable().optional(),
-            longitude: z.number().min(-180).max(180).nullable().optional(),
-          }),
+          locationName: optionalText(120),
           hours: z.array(hourSchema).max(7).default([]),
           timezone: z.string().refine(validTimezone, "Choose a valid timezone"),
         }).parse(data);
@@ -804,29 +701,18 @@ async function businessOnboarding(request: Request, segments: string[]) {
         if (hoursError) return fail(hoursError, 422, "VALIDATION_ERROR");
         const currentVendor = vendor;
         const existingLocation = await prisma.vendorLocation.findFirst({ where: { vendorId: currentVendor.id, isPrimary: true } });
-        const locationData = {
-          name: input.location.name?.trim() || existingLocation?.name || `${currentVendor.businessName} location`,
-          address: input.location.address?.trim() || input.location.area?.trim() || `${input.location.city}, ${input.location.state}`,
-          area: input.location.area ?? null,
-          city: input.location.city,
-          state: input.location.state,
-          country: input.location.country,
-          latitude: input.location.latitude ?? null,
-          longitude: input.location.longitude ?? null,
-          isPrimary: true,
-          isActive: true,
-        };
+        if (!existingLocation) return fail("Complete your business details first.", 409, "ONBOARDING_INCOMPLETE");
+        const locationName = input.locationName?.trim();
         await prisma.$transaction(async (tx) => {
-          if (existingLocation) await tx.vendorLocation.update({ where: { id: existingLocation.id }, data: locationData });
-          else await tx.vendorLocation.create({ data: { ...locationData, vendorId: currentVendor.id } });
+          if (locationName) await tx.vendorLocation.update({ where: { id: existingLocation.id }, data: { name: locationName } });
           await tx.businessHour.deleteMany({ where: { vendorId: currentVendor.id } });
           if (input.hours.length) await tx.businessHour.createMany({ data: input.hours.map((hour) => ({ ...hour, vendorId: currentVendor.id })) });
-          await tx.vendor.update({ where: { id: currentVendor.id }, data: { timezone: input.timezone, onboardingStep: Math.max(currentVendor.onboardingStep, 4) } });
+          await tx.vendor.update({ where: { id: currentVendor.id }, data: { timezone: input.timezone, onboardingStep: Math.max(currentVendor.onboardingStep, 3) } });
         });
         vendor = await prisma.vendor.findUniqueOrThrow({ where: { id: currentVendor.id } });
       }
 
-      if (step === 5) {
+      if (step === 4) {
         const input = z.object({
           skip: z.boolean().default(false),
           invites: z.array(z.object({
@@ -845,19 +731,19 @@ async function businessOnboarding(request: Request, segments: string[]) {
             createdInvites.push({ id: result.member.id, email: result.member.email ?? invite.email, name: result.member.name, inviteUrl: result.inviteUrl, emailed: result.emailed });
           }
         }
-        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 5) } });
+        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 4) } });
         await markOnboardingStep(auth.user.id, step);
         const provider = await getProviderDetails(vendor.id);
         return ok({ step, provider, invites: createdInvites });
       }
 
-      if (step === 6) {
+      if (step === 5) {
         const input = z.object({ posts: z.array(portfolioPostSchema).max(12).default([]) }).parse(data);
         if (input.posts.length) {
           const result = await savePortfolioPosts(vendor, input.posts);
           if ("error" in result) return result.error;
         }
-        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 6) } });
+        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 5) } });
       }
     }
 

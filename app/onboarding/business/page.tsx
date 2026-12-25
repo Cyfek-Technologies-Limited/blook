@@ -17,12 +17,11 @@ import {
 } from "@/app/lib/onboarding-client";
 import { OnboardingShell } from "@/app/components/OnboardingShell";
 import { MediaPicker } from "@/app/components/MediaPicker";
-import { ServiceEditor, serviceDraftToPayload, serviceRecordToDraft, type ServiceDraft } from "@/app/components/ServiceEditor";
 import { HoursEditor } from "@/app/components/HoursEditor";
 import { PortfolioEditor, type PortfolioDraft } from "@/app/components/PortfolioEditor";
 import { Icon } from "@/app/components/Icons";
 
-const STEPS = ["Business", "Categories", "Services", "Location", "Team", "Portfolio", "Review"];
+const STEPS = ["Business", "Categories", "Location", "Team", "Portfolio", "Review"];
 
 type InviteDraft = { key: string; name: string; email: string; phoneNumber: string; title: string; role: "STAFF" | "MANAGER" };
 type CreatedInvite = { id: string; email: string; name: string; inviteUrl: string; emailed: boolean };
@@ -41,7 +40,7 @@ export default function BusinessOnboardingPage() {
   const [country, setCountry] = useState("Nigeria");
   const [stateRegion, setStateRegion] = useState("");
   const [city, setCity] = useState("");
-  const [area, setArea] = useState("");
+  const [streetAddress, setStreetAddress] = useState("");
   const [description, setDescription] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
   const [cover, setCover] = useState<string | null>(null);
@@ -50,14 +49,8 @@ export default function BusinessOnboardingPage() {
   const [businessPhone, setBusinessPhone] = useState("");
 
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
-  const [services, setServices] = useState<ServiceDraft[]>([]);
 
   const [locationName, setLocationName] = useState("");
-  const [locationAddress, setLocationAddress] = useState("");
-  const [locationArea, setLocationArea] = useState("");
-  const [locationCity, setLocationCity] = useState("");
-  const [locationState, setLocationState] = useState("");
-  const [locationCountry, setLocationCountry] = useState("Nigeria");
   const [hours, setHours] = useState<HourRecord[]>(defaultHours());
   const [timezone, setTimezone] = useState("Africa/Lagos");
 
@@ -103,19 +96,13 @@ export default function BusinessOnboardingPage() {
             setCountry(primary.country || "Nigeria");
             setStateRegion(primary.state ?? "");
             setCity(primary.city ?? "");
-            setArea(primary.area ?? "");
+            setStreetAddress(primary.address ?? "");
             setLocationName(primary.name ?? "");
-            setLocationAddress(primary.address ?? "");
-            setLocationArea(primary.area ?? "");
-            setLocationCity(primary.city ?? "");
-            setLocationState(primary.state ?? "");
-            setLocationCountry(primary.country || "Nigeria");
           }
           setCategoryIds(draft.serviceCategories?.map((category) => category.id) ?? []);
-          setServices(draft.services?.map(serviceRecordToDraft) ?? []);
           if (draft.hours?.length) setHours(draft.hours);
           setTimezone(draft.timezone || "Africa/Lagos");
-          setStep(Math.min((draft.onboardingStep || 0) + 1, 7));
+          setStep(Math.min((draft.onboardingStep || 0) + 1, 6));
         }
         setLoading(false);
       } catch (reason) {
@@ -136,10 +123,6 @@ export default function BusinessOnboardingPage() {
   const selectedCategories = useMemo(
     () => (catalog?.serviceCategories ?? []).filter((category) => categoryIds.includes(category.id)),
     [catalog, categoryIds],
-  );
-  const allowedCategories = useMemo(
-    () => selectedCategories.map((category) => ({ id: category.id, name: category.name, templates: category.templates ?? [] })),
-    [selectedCategories],
   );
   const allowedCategoryOptions = useMemo(
     () => selectedCategories.map((category) => ({ id: category.id, name: category.name, templates: category.templates ?? [] })),
@@ -180,8 +163,8 @@ export default function BusinessOnboardingPage() {
   const saveBusinessStep = () =>
     run(async () => {
       if (publicName.trim().length < 2) throw new Error("Enter your public business name.");
-      if (!country.trim() || !stateRegion.trim() || !city.trim() || !area.trim()) throw new Error("Enter your country, state, city and area.");
-      if (businessEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(businessEmail.trim())) throw new Error("Enter a valid business email address.");
+      if (!country.trim() || !stateRegion.trim() || !city.trim() || !streetAddress.trim()) throw new Error("Enter your country, state, city and street address.");
+      if (businessEmail.trim() && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(businessEmail.trim())) throw new Error("Enter a valid business email address.");
       await saveStep(1, {
         publicName: publicName.trim(),
         businessType,
@@ -189,7 +172,7 @@ export default function BusinessOnboardingPage() {
         country: country.trim(),
         state: stateRegion.trim(),
         city: city.trim(),
-        area: area.trim(),
+        address: streetAddress.trim(),
         description: description.trim() || null,
         logo,
         cover,
@@ -207,47 +190,19 @@ export default function BusinessOnboardingPage() {
       goTo(3);
     });
 
-  const saveServicesStep = () =>
-    run(async () => {
-      if (services.length === 0) {
-        await saveStep(3, { services: [] });
-        goTo(4);
-        return;
-      }
-      if (services.some((service) => service.name.trim().length < 2)) throw new Error("Give every service a name of at least 2 characters.");
-      for (const service of services) {
-        if (service.pricingType !== "CONSULTATION") {
-          const value = Number(service.price);
-          if (service.price.trim() === "" || !Number.isFinite(value) || value < 0) throw new Error(`Add a price for “${service.name}” or choose Price on consultation.`);
-        }
-        const duration = Number.parseInt(service.durationMinutes, 10);
-        if (!Number.isFinite(duration) || duration < 5) throw new Error(`Enter a duration of at least 5 minutes for “${service.name}”.`);
-      }
-      await saveStep(3, { services: services.map(serviceDraftToPayload) });
-      goTo(4);
-    });
-
   const saveLocationStep = () =>
     run(async () => {
-      if (!locationCity.trim() || !locationState.trim() || !locationCountry.trim()) throw new Error("Enter your business city, state and country.");
       for (const hour of hours) {
         if (hour.isClosed) continue;
         if (!hour.openTime || !hour.closeTime || hour.openTime >= hour.closeTime) throw new Error(`${DAY_LABELS[hour.dayOfWeek]} closing time must be after opening time.`);
         if ((hour.breakStart && !hour.breakEnd) || (!hour.breakStart && hour.breakEnd)) throw new Error(`Add both a break start and end for ${DAY_LABELS[hour.dayOfWeek]}.`);
       }
-      await saveStep(4, {
-        location: {
-          name: locationName.trim() || null,
-          address: locationAddress.trim() || null,
-          area: locationArea.trim() || null,
-          city: locationCity.trim(),
-          state: locationState.trim(),
-          country: locationCountry.trim(),
-        },
+      await saveStep(3, {
+        locationName: locationName.trim() || null,
         hours,
         timezone,
       });
-      goTo(5);
+      goTo(4);
     });
 
   const addInvite = () => {
@@ -266,7 +221,7 @@ export default function BusinessOnboardingPage() {
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(invite.email.trim())) throw new Error("Enter a valid email address for every staff member.");
         }
       }
-      const result = await saveStep(5, {
+      const result = await saveStep(4, {
         skip: skip || invites.length === 0,
         invites: skip ? [] : invites.map((invite) => ({
           name: invite.name.trim(),
@@ -278,15 +233,15 @@ export default function BusinessOnboardingPage() {
       });
       setInvites([]);
       setCreatedInvites((current) => [...current, ...(result.invites ?? [])]);
-      goTo(6);
+      goTo(5);
     });
 
   const savePortfolioStep = (skip = false) =>
     run(async () => {
       if (skip || portfolioDrafts.length === 0) {
-        await saveStep(6, { posts: [] });
+        await saveStep(5, { posts: [] });
         setPortfolioDrafts([]);
-        goTo(7);
+        goTo(6);
         return;
       }
       if (portfolioDrafts.some((draft) => !draft.categoryId || !draft.templateId)) throw new Error("Choose a category and sub-service for each portfolio post.");
@@ -302,9 +257,9 @@ export default function BusinessOnboardingPage() {
           media: [{ mediaUrl, mediaType: draft.mediaType }],
         });
       }
-      await saveStep(6, { posts });
+      await saveStep(5, { posts });
       setPortfolioDrafts([]);
-      goTo(7);
+      goTo(6);
     });
 
   const completeOnboarding = () =>
@@ -337,12 +292,11 @@ export default function BusinessOnboardingPage() {
 
   const headings: Record<number, { title: string; subtitle: string }> = {
     1: { title: "Tell us about your business", subtitle: "Your public business name is what customers see on Blook. Registered details stay private and are optional." },
-    2: { title: "What services does your business offer?", subtitle: "Select every service category your business offers. You'll add individual services next." },
-    3: { title: "Add your business services", subtitle: "Add the services customers can book across your selected categories. You can finish this later from your dashboard, but services must exist before customers can book them." },
-    4: { title: "Location and operating hours", subtitle: "Set your main business location and the days and hours your doors are open." },
-    5: { title: "Do you want to add staff members now?", subtitle: "Invite your team to Blook. Staff can sign in, see their schedule and manage their appointments. You can also do this later." },
-    6: { title: "Show your business portfolio", subtitle: "Upload photos and videos of work across your categories. You can optionally tag a service and the team member who did the work." },
-    7: { title: "Review and finish", subtitle: "Check your business details before publishing your profile on Blook. You can edit any section before completing." },
+    2: { title: "What services does your business offer?", subtitle: "Select every service category your business offers. You can add individual services from your dashboard." },
+    3: { title: "Location and operating hours", subtitle: "Name your main business location and set the days and hours your doors are open. Your address comes from your business profile." },
+    4: { title: "Do you want to add staff members now?", subtitle: "Invite your team to Blook. Staff can sign in, see their schedule and manage their appointments. You can also do this later." },
+    5: { title: "Show your business portfolio", subtitle: "Upload photos and videos of work across your categories. You can optionally tag a service and the team member who did the work." },
+    6: { title: "Review and finish", subtitle: "Check your business details before publishing your profile on Blook. You can edit any section before completing." },
   };
   const heading = headings[step] ?? headings[1]!;
 
@@ -391,8 +345,8 @@ export default function BusinessOnboardingPage() {
               </label>
             </div>
             <label className="field">
-              Area or neighbourhood *
-              <input value={area} maxLength={120} onChange={(event) => setArea(event.target.value)} placeholder="Phase 1" />
+              Street address *
+              <input value={streetAddress} maxLength={300} onChange={(event) => setStreetAddress(event.target.value)} placeholder="e.g. 12 Admiralty Way" />
             </label>
             <div className="field-row">
               <MediaPicker value={logo} onChange={setLogo} purpose="cover" label="Business logo (optional)" hint="Square images look best." circular />
@@ -415,7 +369,7 @@ export default function BusinessOnboardingPage() {
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <span className="ob-footnote" style={{ margin: 0 }}>Step 1 of 7</span>
+            <span className="ob-footnote" style={{ margin: 0 }}>Step 1 of 6</span>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void saveBusinessStep()}>
                 {busy ? "Saving…" : "Save and continue"}
@@ -455,27 +409,6 @@ export default function BusinessOnboardingPage() {
 
       {step === 3 && (
         <div className="ob-card">
-          {allowedCategories.length === 0 ? (
-            <p className="alert alert-warn">Go back to step 2 and select your service categories first.</p>
-          ) : (
-            <ServiceEditor categories={allowedCategories} services={services} onChange={setServices} emptyNote="Add services for any of your selected categories. You can add more later from your dashboard." />
-          )}
-          {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
-          <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(2)}><Icon name="back" size={16} /> Back</button>
-            <div className="ob-actions-right">
-              <button type="button" className="btn btn-outline" disabled={busy || allowedCategories.length === 0} onClick={() => void saveServicesStep()}>Skip for now</button>
-              <button type="button" className="btn btn-primary btn-lg" disabled={busy || allowedCategories.length === 0} onClick={() => void saveServicesStep()}>
-                {busy ? "Saving…" : "Save and continue"}
-                <Icon name="arrow" size={17} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {step === 4 && (
-        <div className="ob-card">
           <div className="form-grid">
             <div className="field-row">
               <label className="field">
@@ -489,30 +422,6 @@ export default function BusinessOnboardingPage() {
                 </select>
               </label>
             </div>
-            <label className="field">
-              Street address <span className="field-hint">(optional, shown publicly)</span>
-              <input value={locationAddress} maxLength={300} placeholder="e.g. 12 Admiralty Way" onChange={(event) => setLocationAddress(event.target.value)} />
-            </label>
-            <div className="field-row">
-              <label className="field">
-                Area or neighbourhood
-                <input value={locationArea} maxLength={120} onChange={(event) => setLocationArea(event.target.value)} placeholder="Phase 1" />
-              </label>
-              <label className="field">
-                City *
-                <input value={locationCity} maxLength={100} onChange={(event) => setLocationCity(event.target.value)} placeholder="Lekki" />
-              </label>
-            </div>
-            <div className="field-row">
-              <label className="field">
-                State *
-                <input value={locationState} maxLength={100} onChange={(event) => setLocationState(event.target.value)} placeholder="Lagos" />
-              </label>
-              <label className="field">
-                Country *
-                <input value={locationCountry} maxLength={80} onChange={(event) => setLocationCountry(event.target.value)} placeholder="Nigeria" />
-              </label>
-            </div>
           </div>
           <div className="ob-section">
             <p className="ob-section-title">Opening days and hours</p>
@@ -520,7 +429,7 @@ export default function BusinessOnboardingPage() {
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(3)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(2)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void saveLocationStep()}>
                 {busy ? "Saving…" : "Save and continue"}
@@ -531,7 +440,7 @@ export default function BusinessOnboardingPage() {
         </div>
       )}
 
-      {step === 5 && (
+      {step === 4 && (
         <div className="ob-card">
           <div className="ob-section">
             <div className="panel-head">
@@ -593,7 +502,7 @@ export default function BusinessOnboardingPage() {
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(4)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(3)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void saveTeamStep(true)}>I&apos;ll do this later</button>
               <button type="button" className="btn btn-primary btn-lg" disabled={busy || invites.length === 0} onClick={() => void saveTeamStep(false)}>
@@ -605,7 +514,7 @@ export default function BusinessOnboardingPage() {
         </div>
       )}
 
-      {step === 6 && (
+      {step === 5 && (
         <div className="ob-card">
           {createdInvites.length > 0 && (
             <div className="alert alert-info" style={{ marginBottom: 14, display: "block" }}>
@@ -630,7 +539,7 @@ export default function BusinessOnboardingPage() {
           )}
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(5)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(4)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void savePortfolioStep(true)}>Skip for now</button>
               <button type="button" className="btn btn-primary btn-lg" disabled={busy || portfolioDrafts.some((draft) => !draft.categoryId || !draft.templateId)} onClick={() => void savePortfolioStep(false)}>
@@ -642,7 +551,7 @@ export default function BusinessOnboardingPage() {
         </div>
       )}
 
-      {step === 7 && provider && (
+      {step === 6 && provider && (
         <>
           <div className="ob-card">
             <div className="ob-section">
@@ -669,29 +578,12 @@ export default function BusinessOnboardingPage() {
               <div className="chip-row" style={{ marginTop: 10 }}>
                 {provider.serviceCategories.length === 0 ? <span className="field-hint">None selected</span> : provider.serviceCategories.map((category) => <span key={category.id} className="badge badge-brand">{category.name}</span>)}
               </div>
-            </div>
-            <div className="ob-section">
-              <div className="panel-head">
-                <p className="ob-section-title" style={{ margin: 0 }}>Services</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(3)}>Edit</button>
-              </div>
-              {provider.services.length === 0 ? (
-                <p className="alert alert-warn" style={{ marginTop: 10 }}>You haven&apos;t added any services yet. Add services from your dashboard before customers can book.</p>
-              ) : (
-                <div className="summary-list" style={{ marginTop: 8 }}>
-                  {provider.services.map((service) => (
-                    <div key={service.id} className="summary-row">
-                      <dt>{service.name} · {service.category?.name}</dt>
-                      <dd>{service.pricingType === "CONSULTATION" ? "Price on consultation" : new Intl.NumberFormat("en-NG", { style: "currency", currency: service.currency || "NGN", maximumFractionDigits: 0 }).format(service.price / 100)}</dd>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <p className="field-hint" style={{ marginTop: 8 }}>Add individual services from your dashboard before customers can book.</p>
             </div>
             <div className="ob-section">
               <div className="panel-head">
                 <p className="ob-section-title" style={{ margin: 0 }}>Location & hours</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(4)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(3)}>Edit</button>
               </div>
               <div className="summary-list" style={{ marginTop: 8 }}>
                 <div className="summary-row"><dt>Location</dt><dd>{[provider.locations[0]?.address, provider.locations[0]?.area, provider.locations[0]?.city, provider.locations[0]?.state, provider.locations[0]?.country].filter(Boolean).join(", ") || "Not set"}</dd></div>
@@ -701,7 +593,7 @@ export default function BusinessOnboardingPage() {
             <div className="ob-section">
               <div className="panel-head">
                 <p className="ob-section-title" style={{ margin: 0 }}>Team</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(5)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(4)}>Edit</button>
               </div>
               {provider.staff.length === 0 ? (
                 <p className="field-hint" style={{ marginTop: 8 }}>No staff added yet. You can invite your team from your dashboard.</p>
@@ -719,7 +611,7 @@ export default function BusinessOnboardingPage() {
             <div className="ob-section">
               <div className="panel-head">
                 <p className="ob-section-title" style={{ margin: 0 }}>Portfolio</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(6)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(5)}>Edit</button>
               </div>
               {provider.posts.length === 0 ? (
                 <p className="field-hint" style={{ marginTop: 8 }}>No portfolio posts yet — add your first work from your dashboard.</p>
@@ -732,7 +624,7 @@ export default function BusinessOnboardingPage() {
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(6)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(5)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <span className="ob-footnote" style={{ margin: 0 }}>Your business profile becomes public when you finish.</span>
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void completeOnboarding()}>
