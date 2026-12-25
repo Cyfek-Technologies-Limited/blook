@@ -6,6 +6,7 @@ import type { Params } from "@/modules/api";
 const publicPostInclude = {
   media: { orderBy: { displayOrder: "asc" as const } },
   category: { select: { id: true, name: true, slug: true } },
+  template: { select: { id: true, name: true } },
   service: { select: { id: true, name: true } },
   staff: { select: { id: true, name: true } },
   _count: { select: { likes: true, comments: true } },

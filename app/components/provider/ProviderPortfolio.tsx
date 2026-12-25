@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { apiRequest } from "@/app/lib/api";
 import { uploadMedia } from "@/app/lib/media";
 import { formatDate, type PostRecord } from "@/app/lib/onboarding-client";
+import { allowedPostCategories, type PostCategory, type PostVendorScope } from "@/app/lib/post-categories";
 import { Icon } from "../Icons";
 
-type VendorMe = {
+type VendorMe = PostVendorScope & {
   id: string;
   businessName: string;
   profileType: "PROFESSIONAL" | "BUSINESS";
@@ -16,13 +17,11 @@ type VendorMe = {
   staff: { id: string; name: string; isActive?: boolean }[];
 };
 
-type CatalogCategory = { id: string; name: string; slug: string; kind?: string };
-
 type PostRow = PostRecord & { createdAt?: string; status?: string; categoryId?: string };
 
 export function ProviderPortfolio() {
   const [vendor, setVendor] = useState<VendorMe | null>(null);
-  const [categories, setCategories] = useState<CatalogCategory[]>([]);
+  const [categories, setCategories] = useState<PostCategory[]>([]);
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -34,7 +33,7 @@ export function ProviderPortfolio() {
   const [uploading, setUploading] = useState(false);
   const [caption, setCaption] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [serviceId, setServiceId] = useState("");
+  const [templateId, setTemplateId] = useState("");
   const [staffId, setStaffId] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -43,6 +42,9 @@ export function ProviderPortfolio() {
   const [editTarget, setEditTarget] = useState<PostRow | null>(null);
   const [editCaption, setEditCaption] = useState("");
   const [editStatus, setEditStatus] = useState("PUBLISHED");
+  const [editCategoryId, setEditCategoryId] = useState("");
+  const [editTemplateId, setEditTemplateId] = useState("");
+  const [editError, setEditError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<PostRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -50,7 +52,7 @@ export function ProviderPortfolio() {
     let cancelled = false;
     Promise.all([
       apiRequest<VendorMe>("/v1/vendors/me"),
-      apiRequest<CatalogCategory[]>("/v1/categories"),
+      apiRequest<PostCategory[]>("/v1/categories"),
       apiRequest<PostRow[]>("/v1/vendors/me/posts?limit=50"),
     ])
       .then(([vendorResult, categoryResult, postsResult]) => {
@@ -70,27 +72,28 @@ export function ProviderPortfolio() {
     };
   }, []);
 
-  const allowedCategories = useMemo(() => {
-    if (!vendor) return [];
-    const serviceCategories = categories.filter((category) => (!category.kind || category.kind === "SERVICE"));
-    if (vendor.profileType === "PROFESSIONAL") {
-      const slugs = vendor.primaryCategory?.allowedCategorySlugs ?? [];
-      if (!slugs.length || vendor.primaryCategory?.slug === "other-professional") return serviceCategories;
-      return serviceCategories.filter((category) => slugs.includes(category.slug));
-    }
-    const allowed = new Set(vendor.serviceCategories.map((category) => category.slug));
-    return serviceCategories.filter((category) => allowed.has(category.slug));
-  }, [vendor, categories]);
+  const allowedCategories = useMemo(() => allowedPostCategories(vendor, categories), [vendor, categories]);
+  const selectedCategory = allowedCategories.find((category) => category.id === categoryId) ?? null;
+  const editSelectedCategory = allowedCategories.find((category) => category.id === editCategoryId) ?? null;
 
   const openCreate = () => {
     setMediaUrl(null);
     setMediaType("IMAGE");
     setCaption("");
-    setCategoryId(allowedCategories[0]?.id ?? "");
-    setServiceId("");
+    setCategoryId("");
+    setTemplateId("");
     setStaffId("");
     setSubmitError("");
     setShowCreate(true);
+  };
+
+  const openEdit = (post: PostRow) => {
+    setEditTarget(post);
+    setEditCaption(post.caption ?? "");
+    setEditStatus(post.status === "DRAFT" ? "DRAFT" : "PUBLISHED");
+    setEditCategoryId(post.categoryId ?? "");
+    setEditTemplateId(post.templateId ?? "");
+    setEditError("");
   };
 
   const onFile = async (file?: File) => {
@@ -113,13 +116,14 @@ export function ProviderPortfolio() {
     setSubmitError("");
     if (!mediaUrl) { setSubmitError("Upload a photo or video of your work first."); return; }
     if (!categoryId || !allowedCategories.some((category) => category.id === categoryId)) { setSubmitError("Choose a category for this post."); return; }
+    if (!templateId || !selectedCategory?.templates.some((template) => template.id === templateId)) { setSubmitError("Choose a sub-service for this post."); return; }
     setSaving(true);
     try {
       await apiRequest("/v1/posts", {
         method: "POST",
         body: JSON.stringify({
           categoryId,
-          ...(serviceId ? { serviceId } : {}),
+          templateId,
           ...(staffId ? { staffId } : {}),
           caption: caption.trim() || undefined,
           media: [{ mediaUrl, mediaType }],
@@ -138,14 +142,32 @@ export function ProviderPortfolio() {
 
   const saveEdit = async () => {
     if (!editTarget) return;
+    setEditError("");
+    const taxonomyChanged = editCategoryId !== (editTarget.categoryId ?? "") || editTemplateId !== (editTarget.templateId ?? "");
+    if (taxonomyChanged) {
+      if (!editCategoryId || !editSelectedCategory) { setEditError("Choose a category for this post."); return; }
+      if (!editTemplateId || !editSelectedCategory.templates.some((template) => template.id === editTemplateId)) { setEditError("Choose a sub-service for this post."); return; }
+    }
+    const nextTemplate = editSelectedCategory?.templates.find((template) => template.id === editTemplateId) ?? null;
     setBusyId(editTarget.id);
     setError("");
     try {
       await apiRequest(`/v1/vendors/me/posts/${encodeURIComponent(editTarget.id)}`, {
         method: "PATCH",
-        body: JSON.stringify({ caption: editCaption.trim() || null, status: editStatus }),
+        body: JSON.stringify({
+          caption: editCaption.trim() || null,
+          status: editStatus,
+          ...(taxonomyChanged ? { categoryId: editCategoryId, templateId: editTemplateId } : {}),
+        }),
       });
-      setPosts((current) => current.map((post) => (post.id === editTarget.id ? { ...post, caption: editCaption.trim() || null, status: editStatus } : post)));
+      setPosts((current) => current.map((post) => (post.id === editTarget.id
+        ? {
+            ...post,
+            caption: editCaption.trim() || null,
+            status: editStatus,
+            ...(taxonomyChanged ? { categoryId: editCategoryId, templateId: editTemplateId, template: nextTemplate } : {}),
+          }
+        : post)));
       setNotice("Post updated.");
       setEditTarget(null);
     } catch (reason) {
@@ -190,7 +212,7 @@ export function ProviderPortfolio() {
           <h1 className="dash-title">Portfolio</h1>
           <p className="dash-sub">
             {vendor?.profileType === "PROFESSIONAL"
-              ? "Show work that matches your professional category. Posts in other categories are blocked by Blook."
+              ? "Show work that matches your professional category. Choose the category and sub-service for every post."
               : "Share your business's work across your service categories and tag the team member who did it."}
           </p>
         </div>
@@ -222,10 +244,10 @@ export function ProviderPortfolio() {
                 </div>
                 <div className="look-copy">
                   <h3>{post.caption || "Untitled post"}</h3>
-                  <p>{post.category?.name ?? "Uncategorised"}{post.staff?.name ? ` · ${post.staff.name}` : ""}{post.createdAt ? ` · ${formatDate(post.createdAt)}` : ""}</p>
+                  <p>{post.category?.name ?? "Uncategorised"}{post.template?.name ? ` · ${post.template.name}` : ""}{post.staff?.name ? ` · ${post.staff.name}` : ""}{post.createdAt ? ` · ${formatDate(post.createdAt)}` : ""}</p>
                   <p>{post._count?.likes ?? 0} likes · {post._count?.comments ?? 0} comments</p>
                   <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                    <button type="button" className="btn btn-outline btn-sm" onClick={() => { setEditTarget(post); setEditCaption(post.caption ?? ""); setEditStatus(post.status === "DRAFT" ? "DRAFT" : "PUBLISHED"); }}>Edit</button>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => openEdit(post)}>Edit</button>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteTarget(post)}>Delete</button>
                   </div>
                 </div>
@@ -264,15 +286,16 @@ export function ProviderPortfolio() {
               <div className="field-row">
                 <label className="field">
                   Category *
-                  <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                  <select value={categoryId} onChange={(event) => { setCategoryId(event.target.value); setTemplateId(""); }}>
+                    <option value="">Select category</option>
                     {allowedCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
                   </select>
                 </label>
                 <label className="field">
-                  Linked service <span className="field-hint">(optional)</span>
-                  <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}>
-                    <option value="">None</option>
-                    {vendor?.services.filter((service) => service.isActive).map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
+                  Sub-service *
+                  <select value={templateId} disabled={!selectedCategory?.templates.length} onChange={(event) => setTemplateId(event.target.value)}>
+                    <option value="">{selectedCategory ? "Select sub-service" : "Choose a category first"}</option>
+                    {selectedCategory?.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
                   </select>
                 </label>
               </div>
@@ -301,7 +324,7 @@ export function ProviderPortfolio() {
             <div className="modal-head">
               <div>
                 <h2 id="post-edit-heading">Edit post</h2>
-                <p>Update the caption or visibility of this portfolio post.</p>
+                <p>Update the caption, category, sub-service or visibility of this portfolio post.</p>
               </div>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => setEditTarget(null)}><Icon name="close" size={16} /></button>
             </div>
@@ -310,6 +333,22 @@ export function ProviderPortfolio() {
                 Caption
                 <textarea maxLength={2000} value={editCaption} onChange={(event) => setEditCaption(event.target.value)} />
               </label>
+              <div className="field-row">
+                <label className="field">
+                  Category
+                  <select value={editCategoryId} onChange={(event) => { setEditCategoryId(event.target.value); setEditTemplateId(""); }}>
+                    <option value="">Select category</option>
+                    {allowedCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  Sub-service
+                  <select value={editTemplateId} disabled={!editSelectedCategory?.templates.length} onChange={(event) => setEditTemplateId(event.target.value)}>
+                    <option value="">{editSelectedCategory ? "Select sub-service" : "Choose a category first"}</option>
+                    {editSelectedCategory?.templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+                  </select>
+                </label>
+              </div>
               <label className="field">
                 Visibility
                 <select value={editStatus} onChange={(event) => setEditStatus(event.target.value)}>
@@ -318,6 +357,7 @@ export function ProviderPortfolio() {
                   <option value="ARCHIVED">Archived — hidden from customers</option>
                 </select>
               </label>
+              {editError && <p className="alert alert-error" role="alert">{editError}</p>}
             </div>
             <div className="modal-actions">
               <button type="button" className="btn btn-outline" onClick={() => setEditTarget(null)}>Cancel</button>

@@ -142,7 +142,7 @@ export default function BusinessOnboardingPage() {
     [selectedCategories],
   );
   const allowedCategoryOptions = useMemo(
-    () => selectedCategories.map((category) => ({ id: category.id, name: category.name })),
+    () => selectedCategories.map((category) => ({ id: category.id, name: category.name, templates: category.templates ?? [] })),
     [selectedCategories],
   );
 
@@ -289,7 +289,7 @@ export default function BusinessOnboardingPage() {
         goTo(7);
         return;
       }
-      if (portfolioDrafts.some((draft) => !draft.categoryId)) throw new Error("Choose a category for each portfolio post.");
+      if (portfolioDrafts.some((draft) => !draft.categoryId || !draft.templateId)) throw new Error("Choose a category and sub-service for each portfolio post.");
       const posts = [];
       for (const draft of portfolioDrafts) {
         if (!draft.file) continue;
@@ -297,7 +297,7 @@ export default function BusinessOnboardingPage() {
         posts.push({
           caption: draft.caption.trim() || null,
           categoryId: draft.categoryId,
-          serviceId: draft.serviceId || null,
+          templateId: draft.templateId,
           staffId: draft.staffId || null,
           media: [{ mediaUrl, mediaType: draft.mediaType }],
         });
@@ -623,7 +623,6 @@ export default function BusinessOnboardingPage() {
           ) : (
             <PortfolioEditor
               categories={allowedCategoryOptions}
-              services={(provider?.services ?? []).map((service) => ({ id: service.id, name: service.name }))}
               staff={(provider?.staff ?? []).filter((member) => member.isActive !== false).map((member) => ({ id: member.id, name: member.name }))}
               drafts={portfolioDrafts}
               onChange={setPortfolioDrafts}
@@ -634,7 +633,7 @@ export default function BusinessOnboardingPage() {
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(5)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void savePortfolioStep(true)}>Skip for now</button>
-              <button type="button" className="btn btn-primary btn-lg" disabled={busy || portfolioDrafts.some((draft) => !draft.categoryId)} onClick={() => void savePortfolioStep(false)}>
+              <button type="button" className="btn btn-primary btn-lg" disabled={busy || portfolioDrafts.some((draft) => !draft.categoryId || !draft.templateId)} onClick={() => void savePortfolioStep(false)}>
                 {busy ? "Uploading…" : "Save and continue"}
                 <Icon name="arrow" size={17} />
               </button>
