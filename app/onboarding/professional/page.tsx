@@ -309,7 +309,7 @@ export default function ProfessionalOnboardingPage() {
             <div className="field-row">
               <label className="field">
                 Area or neighbourhood <span className="field-hint">(optional)</span>
-                <input value={area} maxLength={120} onChange={(event) => setArea(event.target.value)} placeholder="Phase 1" />
+                <input value={area} maxLength={120} onChange={(event) => setArea(event.target.value)} />
               </label>
               <label className="field">
                 Full address <span className="field-hint">(optional)</span>
