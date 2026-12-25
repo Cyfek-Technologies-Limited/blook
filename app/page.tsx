@@ -4,6 +4,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 're
 import { apiRequest, ApiError, FeedPost, postSlug } from './lib/api';
 import { showGoogleOneTap } from './lib/google-one-tap';
 import { uploadMedia } from './lib/media';
+import { allowedPostCategories, type AllowedPostCategory, type PostCategory, type PostVendorScope } from './lib/post-categories';
 
 type Post = {
   id: string;
@@ -38,7 +39,7 @@ function fromApiPost(post: FeedPost): Post | null {
     category: post.category?.name ?? 'Beauty',
     title: post.caption?.split('\n')[0]?.trim() || post.service?.name || post.category?.name || 'Beauty look',
     vendor: post.vendor?.businessName || 'Beauty professional',
-    service: post.service?.name || post.category?.name || 'Beauty service',
+    service: post.service?.name || post.template?.name || post.category?.name || 'Beauty service',
     location: [post.location?.city, post.location?.state].filter(Boolean).join(', ') || 'Nigeria',
     price,
     image: media.thumbnailUrl || media.mediaUrl,
@@ -125,7 +126,12 @@ export default function Home() {
   const [showCreate, setShowCreate] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
   const [newTitle, setNewTitle] = useState('');
-  const [newCategory, setNewCategory] = useState('Braids');
+  const [newCategoryId, setNewCategoryId] = useState('');
+  const [newTemplateId, setNewTemplateId] = useState('');
+  const [newMediaType, setNewMediaType] = useState<'IMAGE' | 'VIDEO'>('IMAGE');
+  const [postCategories, setPostCategories] = useState<AllowedPostCategory[]>([]);
+  const [taxonomyLoading, setTaxonomyLoading] = useState(false);
+  const [createError, setCreateError] = useState('');
   const [newImage, setNewImage] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -284,6 +290,7 @@ export default function Home() {
   const onImage = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setNewMediaType(file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE');
     setNewImage(URL.createObjectURL(file));
   };
 
@@ -308,22 +315,43 @@ export default function Home() {
     } finally { setBookingBusy(false); }
   };
 
+  const openCreate = async () => {
+    setShowCreate(true);
+    setCreateError('');
+    setNewCategoryId('');
+    setNewTemplateId('');
+    setTaxonomyLoading(true);
+    try {
+      const [vendorResult, categoryResult] = await Promise.all([
+        apiRequest<PostVendorScope>('/v1/vendors/me'),
+        apiRequest<PostCategory[]>('/v1/categories'),
+      ]);
+      setPostCategories(allowedPostCategories(vendorResult.data, categoryResult.data));
+    } catch (error) {
+      setPostCategories([]);
+      setCreateError(error instanceof Error ? error.message : 'Could not load your posting categories.');
+    } finally {
+      setTaxonomyLoading(false);
+    }
+  };
+
   const createPost = async (event: FormEvent) => {
     event.preventDefault();
     const file = fileRef.current?.files?.[0];
-    if (!newTitle.trim() || !file) { setNotice('Choose a photo before publishing.'); return; }
+    if (!newTitle.trim() || !file) { setCreateError('Choose a photo or video and add a name before publishing.'); return; }
+    const selectedCategory = postCategories.find(item => item.id === newCategoryId);
+    if (!selectedCategory) { setCreateError('Choose a category for this post.'); return; }
+    if (!newTemplateId || !selectedCategory.templates.some(item => item.id === newTemplateId)) { setCreateError('Choose a sub-service for this post.'); return; }
     setCreating(true);
+    setCreateError('');
     try {
-      const categoriesResult = await apiRequest<{ id: string; name: string; slug: string }[]>('/v1/categories');
-      const selectedCategory = categoriesResult.data.find(item => item.slug === postSlug(newCategory));
-      if (!selectedCategory) throw new Error(`The ${newCategory} category is not available yet.`);
       const mediaUrl = await uploadMedia(file, 'post');
-      await apiRequest('/v1/posts', { method: 'POST', body: JSON.stringify({ categoryId: selectedCategory.id, caption: newTitle.trim(), status: 'PUBLISHED', media: [{ mediaUrl, mediaType: 'IMAGE' }] }) });
+      await apiRequest('/v1/posts', { method: 'POST', body: JSON.stringify({ categoryId: selectedCategory.id, templateId: newTemplateId, caption: newTitle.trim(), status: 'PUBLISHED', media: [{ mediaUrl, mediaType: newMediaType }] }) });
       setShowCreate(false); setPage('discover'); setCategory('All'); setNotice('Your post has been published.');
-      setNewTitle(''); setNewImage(''); if (fileRef.current) fileRef.current.value = '';
+      setNewTitle(''); setNewImage(''); setNewCategoryId(''); setNewTemplateId(''); if (fileRef.current) fileRef.current.value = '';
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) requireSignedIn('Sign in with a vendor account to publish a post.');
-      else setNotice(error instanceof Error ? error.message : 'Could not publish this post.');
+      else setCreateError(error instanceof Error ? error.message : 'Could not publish this post.');
     } finally { setCreating(false); }
   };
 
@@ -338,13 +366,14 @@ export default function Home() {
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not load more ideas.'); }
   };
   const featuredColumns = Array.from({ length: 6 }, (_, columnIndex) => [posts[columnIndex], posts[columnIndex + 6]].filter((post): post is Post => Boolean(post)));
+  const selectedCreateCategory = postCategories.find(item => item.id === newCategoryId) ?? null;
 
   return <main className="blook-app">
     <header className="site-header">
       <button className="brand-button" aria-label="Blook home" onClick={() => { setPage('discover'); setCategory('All'); setQuery(''); }}><img className="blook-logo" src="/blook.png" alt="Blook"/></button>
       <div className="desktop-search"><Icon name="search" size={20}/><input value={query} onChange={event => { setQuery(event.target.value); setPage('search'); }} placeholder="Search styles, services, or pros" aria-label="Search styles, services, or professionals"/><button aria-label="Clear search" onClick={() => setQuery('')}>{query ? '×' : ''}</button></div>
       <div className="header-actions">
-        <button className={`create-post-button ${hasSession === true ? '' : 'guest-auth-action'}`} aria-label={hasSession === true ? 'Create a post' : 'Sign in or create an account'} onClick={() => { if (hasSession === true) setShowCreate(true); else window.location.assign('/auth?mode=sign-in&returnTo=%2F'); }}><Icon name={hasSession === true ? 'plus' : 'profile'} size={hasSession === true ? 25 : 22}/><span>{hasSession === true ? 'Create' : 'Sign in'}</span></button>
+        <button className={`create-post-button ${hasSession === true ? '' : 'guest-auth-action'}`} aria-label={hasSession === true ? 'Create a post' : 'Sign in or create an account'} onClick={() => { if (hasSession === true) void openCreate(); else window.location.assign('/auth?mode=sign-in&returnTo=%2F'); }}>{hasSession === true && <Icon name="plus" size={25}/>}<span>{hasSession === true ? 'Create' : 'Sign in'}</span></button>
         <button className="icon-action message-action" aria-label="Messages" onClick={() => setPage('messages')}><Icon name="chat" size={24}/></button>
       <button className={`icon-action desktop-profile ${page === 'profile' ? 'active' : ''}`} aria-label="Profile and saved ideas" onClick={openProfile}><Icon name="profile" size={22}/></button>
       </div>
@@ -361,7 +390,7 @@ export default function Home() {
 
     {page === 'messages' && <section className="empty-page"><div className="empty-icon"><Icon name="chat" size={30}/></div><h1>Your conversations</h1><p>Messages with beauty professionals will show up here.</p><button onClick={() => { setPage('discover'); setNotice('Choose a post and view the professional profile to start a conversation.'); }}>Explore professionals</button></section>}
 
-    {page === 'profile' && <section className="profile-panel"><div className="profile-avatar">B</div><h1>Your profile</h1><p>Your saved beauty ideas and services</p><div className="profile-stats"><span><b>{saved.length}</b> saved</span><span><b>{liked.length}</b> liked</span></div><button className="profile-edit" onClick={() => setShowCreate(true)}>Share your work</button><h2>Saved ideas</h2></section>}
+    {page === 'profile' && <section className="profile-panel"><div className="profile-avatar">B</div><h1>Your profile</h1><p>Your saved beauty ideas and services</p><div className="profile-stats"><span><b>{saved.length}</b> saved</span><span><b>{liked.length}</b> liked</span></div><button className="profile-edit" onClick={() => void openCreate()}>Share your work</button><h2>Saved ideas</h2></section>}
 
     {page !== 'messages' && <section className={`feed-wrap ${page === 'discover' ? 'mobile-discovery-only' : ''}`}>
       {page === 'discover' && <div className="feed-heading"><div><p className="eyebrow">Your next look starts here</p><h1>{category === 'All' ? 'Beauty, made discoverable.' : `${category} to love`}</h1></div><span>{visiblePosts.length} ideas</span></div>}
@@ -395,7 +424,7 @@ export default function Home() {
       </div>
     </section></div>}
 
-    {showCreate && <div className="dialog-scrim" role="presentation" onClick={() => setShowCreate(false)}><form className="create-dialog" role="dialog" aria-modal="true" aria-label="Create a post" onSubmit={createPost} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close create post" onClick={() => setShowCreate(false)}><Icon name="close"/></button><p className="eyebrow">Share your work</p><h2>Create a post</h2><label className="upload-preview">{newImage ? <img src={newImage} alt="Selected upload preview"/> : <><Icon name="plus" size={30}/><span>Add a photo of your work</span></>}<input ref={fileRef} type="file" accept="image/*" onChange={onImage}/></label><label>Style or service name<input required value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="e.g. Soft boho braids"/></label><label>Category<select value={newCategory} onChange={event => setNewCategory(event.target.value)}>{categories.slice(1).map(item => <option key={item}>{item}</option>)}</select></label><button className="book-button create-submit" disabled={creating}>{creating ? 'Publishing…' : 'Publish post'}</button></form></div>}
+    {showCreate && <div className="dialog-scrim" role="presentation" onClick={() => setShowCreate(false)}><form className="create-dialog" role="dialog" aria-modal="true" aria-label="Create a post" onSubmit={createPost} onClick={event => event.stopPropagation()}><button type="button" className="dialog-close" aria-label="Close create post" onClick={() => setShowCreate(false)}><Icon name="close"/></button><p className="eyebrow">Share your work</p><h2>Create a post</h2><label className="upload-preview">{newImage ? (newMediaType === 'VIDEO' ? <video src={newImage} muted playsInline/> : <img src={newImage} alt="Selected upload preview"/>) : <><Icon name="plus" size={30}/><span>Add a photo or video of your work</span></>}<input ref={fileRef} type="file" accept="image/*,video/*" onChange={onImage}/></label><label>Style or service name<input required value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="e.g. Soft boho braids"/></label><label>Category<select value={newCategoryId} onChange={event => { setNewCategoryId(event.target.value); setNewTemplateId(''); }} disabled={taxonomyLoading || postCategories.length === 0}><option value="">{taxonomyLoading ? 'Loading categories…' : postCategories.length ? 'Select category' : 'No categories available'}</option>{postCategories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Sub-service<select value={newTemplateId} onChange={event => setNewTemplateId(event.target.value)} disabled={!selectedCreateCategory?.templates.length}><option value="">{selectedCreateCategory ? 'Select sub-service' : 'Choose a category first'}</option>{selectedCreateCategory?.templates.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>{createError && <p className="alert alert-error" role="alert">{createError}</p>}<button className="book-button create-submit" disabled={creating || taxonomyLoading || !newCategoryId || !newTemplateId}>{creating ? 'Publishing…' : 'Publish post'}</button></form></div>}
 
     {showGooglePrompt && <div className="dialog-scrim auth-prompt-scrim" role="presentation" onClick={() => { setShowGooglePrompt(false); sessionStorage.setItem('blook-auth-prompt-dismissed', '1'); }}><section className="google-prompt" role="dialog" aria-modal="true" aria-label="Continue to Blook" onClick={event => event.stopPropagation()}><button className="dialog-close" aria-label="Close sign-in prompt" onClick={() => { setShowGooglePrompt(false); sessionStorage.setItem('blook-auth-prompt-dismissed', '1'); }}><Icon name="close"/></button><img className="prompt-logo" src="/blook.png" alt="Blook"/><p className="eyebrow">Your next look starts here</p><h2>Save your favourites and book beauty services</h2><p>Continue with your Google account to get started.</p><button className="google-sign-in" onClick={continueWithGoogle} disabled={googleBusy}><span className="google-mark">G</span>{googleBusy ? 'Connecting…' : 'Continue with Google'}</button><a href="/auth?mode=sign-in" className="prompt-email-link">Sign in or create an account with email</a></section></div>}
 

@@ -79,6 +79,8 @@ export type PostRecord = {
   status?: string;
   categoryId?: string;
   category?: { id: string; name: string; slug: string } | null;
+  templateId?: string | null;
+  template?: { id: string; name: string } | null;
   service?: { id: string; name: string } | null;
   staff?: { id: string; name: string } | null;
   media: { mediaUrl: string; thumbnailUrl?: string | null; mediaType: "IMAGE" | "VIDEO"; width?: number | null; height?: number | null }[];

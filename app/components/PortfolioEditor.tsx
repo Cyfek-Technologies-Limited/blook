@@ -3,6 +3,8 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./Icons";
 
+export type PortfolioCategory = { id: string; name: string; templates: { id: string; name: string }[] };
+
 export type PortfolioDraft = {
   key: string;
   file: File | null;
@@ -10,11 +12,11 @@ export type PortfolioDraft = {
   mediaType: "IMAGE" | "VIDEO";
   caption: string;
   categoryId: string;
-  serviceId: string;
+  templateId: string;
   staffId: string;
 };
 
-export function makePortfolioDraft(file: File, categoryId: string): PortfolioDraft {
+export function makePortfolioDraft(file: File, categoryId = "", templateId = ""): PortfolioDraft {
   return {
     key: Math.random().toString(36).slice(2, 10),
     file,
@@ -22,20 +24,18 @@ export function makePortfolioDraft(file: File, categoryId: string): PortfolioDra
     mediaType: file.type.startsWith("video/") ? "VIDEO" : "IMAGE",
     caption: "",
     categoryId,
-    serviceId: "",
+    templateId,
     staffId: "",
   };
 }
 
 export function PortfolioEditor({
   categories,
-  services,
   staff,
   drafts,
   onChange,
 }: {
-  categories: { id: string; name: string }[];
-  services: { id: string; name: string }[];
+  categories: PortfolioCategory[];
   staff?: { id: string; name: string }[];
   drafts: PortfolioDraft[];
   onChange: (next: PortfolioDraft[]) => void;
@@ -49,11 +49,10 @@ export function PortfolioEditor({
 
   const addFiles = (files: FileList | null) => {
     if (!files?.length) return;
-    const defaultCategory = categories[0]?.id ?? "";
     const next = [...drafts];
     for (const file of Array.from(files).slice(0, 12 - drafts.length)) {
       if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) continue;
-      const draft = makePortfolioDraft(file, defaultCategory);
+      const draft = makePortfolioDraft(file);
       urlsRef.current.push(draft.previewUrl);
       next.push(draft);
     }
@@ -92,7 +91,7 @@ export function PortfolioEditor({
       {drafts.length > 0 && (
         <div className="portfolio-drafts">
           {drafts.map((draft) => {
-            const matchingServices = services;
+            const selectedCategory = categories.find((category) => category.id === draft.categoryId) ?? null;
             return (
               <div key={draft.key} className="portfolio-draft">
                 {draft.mediaType === "VIDEO" ? (
@@ -106,15 +105,16 @@ export function PortfolioEditor({
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(draft.key)}>Remove</button>
                   </div>
                   <input value={draft.caption} maxLength={2000} placeholder="Caption (optional)" aria-label="Post caption" onChange={(event) => update(draft.key, { caption: event.target.value })} />
-                  <select value={draft.categoryId} aria-label="Post category" onChange={(event) => update(draft.key, { categoryId: event.target.value })}>
+                  <select value={draft.categoryId} aria-label="Post category" onChange={(event) => update(draft.key, { categoryId: event.target.value, templateId: "" })}>
+                    <option value="">Select category</option>
                     {categories.map((category) => (
                       <option key={category.id} value={category.id}>{category.name}</option>
                     ))}
                   </select>
-                  <select value={draft.serviceId} aria-label="Related service" onChange={(event) => update(draft.key, { serviceId: event.target.value })}>
-                    <option value="">No linked service</option>
-                    {matchingServices.map((service) => (
-                      <option key={service.id} value={service.id}>{service.name}</option>
+                  <select value={draft.templateId} aria-label="Post sub-service" disabled={!selectedCategory?.templates.length} onChange={(event) => update(draft.key, { templateId: event.target.value })}>
+                    <option value="">{selectedCategory ? "Select sub-service" : "Choose a category first"}</option>
+                    {selectedCategory?.templates.map((template) => (
+                      <option key={template.id} value={template.id}>{template.name}</option>
                     ))}
                   </select>
                   {staff && staff.length > 0 && (

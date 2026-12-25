@@ -15,12 +15,11 @@ import {
 } from "@/app/lib/onboarding-client";
 import { OnboardingShell } from "@/app/components/OnboardingShell";
 import { MediaPicker } from "@/app/components/MediaPicker";
-import { ServiceEditor, serviceDraftToPayload, serviceRecordToDraft, type ServiceDraft } from "@/app/components/ServiceEditor";
 import { HoursEditor } from "@/app/components/HoursEditor";
 import { PortfolioEditor, type PortfolioDraft } from "@/app/components/PortfolioEditor";
 import { Icon } from "@/app/components/Icons";
 
-const STEPS = ["Profile", "Services", "Location", "Portfolio", "Availability", "Review"];
+const STEPS = ["Profile", "Location", "Portfolio", "Availability", "Review"];
 const ARRANGEMENT_COPY: Record<string, string> = {
   OWN_SALON: "I work from my own salon or studio",
   FROM_HOME: "I work from home",
@@ -40,10 +39,7 @@ export default function ProfessionalOnboardingPage() {
   const [displayName, setDisplayName] = useState("");
   const [primaryCategoryId, setPrimaryCategoryId] = useState("");
   const [bio, setBio] = useState("");
-  const [yearsExperience, setYearsExperience] = useState("");
   const [profileImage, setProfileImage] = useState<string | null>(null);
-
-  const [services, setServices] = useState<ServiceDraft[]>([]);
 
   const [country, setCountry] = useState("Nigeria");
   const [stateRegion, setStateRegion] = useState("");
@@ -81,9 +77,7 @@ export default function ProfessionalOnboardingPage() {
           setDisplayName(draft.businessName ?? "");
           setPrimaryCategoryId(draft.primaryCategoryId ?? "");
           setBio(draft.description ?? "");
-          setYearsExperience(draft.yearsExperience != null ? String(draft.yearsExperience) : "");
           setProfileImage(draft.profileImage);
-          setServices(draft.services?.map(serviceRecordToDraft) ?? []);
           const primaryLocation = draft.locations?.[0];
           if (primaryLocation) {
             setCountry(primaryLocation.country || "Nigeria");
@@ -94,7 +88,7 @@ export default function ProfessionalOnboardingPage() {
           }
           setWorkArrangements(draft.workArrangements ?? []);
           if (draft.hours?.length) setHours(draft.hours);
-          setStep(Math.min((draft.onboardingStep || 0) + 1, 6));
+          setStep(Math.min((draft.onboardingStep || 0) + 1, 5));
         }
         setLoading(false);
       } catch (reason) {
@@ -124,11 +118,6 @@ export default function ProfessionalOnboardingPage() {
       .filter((category) => allowedSlugs.length === 0 || allowedSlugs.includes(category.slug))
       .map((category) => ({ id: category.id, name: category.name, templates: category.templates ?? [] }));
   }, [catalog, primaryCategory]);
-
-  const allowedCategoryOptions = useMemo(
-    () => allowedCategories.map((category) => ({ id: category.id, name: category.name })),
-    [allowedCategories],
-  );
 
   const saveStep = async (stepNumber: number, data: unknown) => {
     const result = await apiRequest<{ step: number; provider: ProviderRecord }>("/v1/onboarding/professional", {
@@ -165,32 +154,15 @@ export default function ProfessionalOnboardingPage() {
     run(async () => {
       if (displayName.trim().length < 2) throw new Error("Enter your professional display name.");
       if (!primaryCategoryId) throw new Error("Choose your primary professional category.");
-      const experience = yearsExperience.trim() === "" ? null : Number.parseInt(yearsExperience, 10);
-      if (experience !== null && (!Number.isFinite(experience) || experience < 0 || experience > 70)) throw new Error("Years of experience must be between 0 and 70.");
-      await saveStep(1, { displayName: displayName.trim(), primaryCategoryId, bio: bio.trim() || null, yearsExperience: experience, profileImage });
+      await saveStep(1, { displayName: displayName.trim(), primaryCategoryId, bio: bio.trim() || null, profileImage });
       goTo(2);
-    });
-
-  const saveServicesStep = () =>
-    run(async () => {
-      if (services.some((service) => service.name.trim().length < 2)) throw new Error("Give every service a name of at least 2 characters.");
-      for (const service of services) {
-        if (service.pricingType !== "CONSULTATION") {
-          const value = Number(service.price);
-          if (service.price.trim() === "" || !Number.isFinite(value) || value < 0) throw new Error(`Add a price for “${service.name}” or choose Price on consultation.`);
-        }
-        const duration = Number.parseInt(service.durationMinutes, 10);
-        if (!Number.isFinite(duration) || duration < 5) throw new Error(`Enter a duration of at least 5 minutes for “${service.name}”.`);
-      }
-      await saveStep(2, { services: services.map(serviceDraftToPayload) });
-      goTo(3);
     });
 
   const saveLocationStep = () =>
     run(async () => {
       if (!country.trim() || !stateRegion.trim() || !city.trim()) throw new Error("Enter your country, state and city.");
       if (workArrangements.length === 0) throw new Error("Choose at least one way you provide services.");
-      await saveStep(3, {
+      await saveStep(2, {
         country: country.trim(),
         state: stateRegion.trim(),
         city: city.trim(),
@@ -198,18 +170,18 @@ export default function ProfessionalOnboardingPage() {
         address: address.trim() || null,
         workArrangements,
       });
-      goTo(4);
+      goTo(3);
     });
 
   const savePortfolioStep = (skip = false) =>
     run(async () => {
       if (skip || portfolioDrafts.length === 0) {
-        await saveStep(4, { posts: [] });
+        await saveStep(3, { posts: [] });
         setPortfolioDrafts([]);
-        goTo(5);
+        goTo(4);
         return;
       }
-      if (portfolioDrafts.some((draft) => !draft.categoryId)) throw new Error("Choose a category for each portfolio post.");
+      if (portfolioDrafts.some((draft) => !draft.categoryId || !draft.templateId)) throw new Error("Choose a category and sub-service for each portfolio post.");
       const posts = [];
       for (const draft of portfolioDrafts) {
         if (!draft.file) continue;
@@ -217,13 +189,13 @@ export default function ProfessionalOnboardingPage() {
         posts.push({
           caption: draft.caption.trim() || null,
           categoryId: draft.categoryId,
-          serviceId: draft.serviceId || null,
+          templateId: draft.templateId,
           media: [{ mediaUrl, mediaType: draft.mediaType }],
         });
       }
-      await saveStep(4, { posts });
+      await saveStep(3, { posts });
       setPortfolioDrafts([]);
-      goTo(5);
+      goTo(4);
     });
 
   const saveAvailabilityStep = (skip = false) =>
@@ -236,8 +208,8 @@ export default function ProfessionalOnboardingPage() {
           if ((hour.breakStart && !hour.breakEnd) || (!hour.breakStart && hour.breakEnd)) throw new Error(`Add both a break start and end for ${DAY_LABELS[hour.dayOfWeek]}.`);
         }
       }
-      await saveStep(5, { availability: payload });
-      goTo(6);
+      await saveStep(4, { availability: payload });
+      goTo(5);
     });
 
   const completeOnboarding = () =>
@@ -269,12 +241,11 @@ export default function ProfessionalOnboardingPage() {
   }
 
   const headings: Record<number, { title: string; subtitle: string }> = {
-    1: { title: "Tell customers who you are", subtitle: "Your professional display name is how you'll appear on Blook — it can be your own name or your studio name. You'll only offer services in one primary category." },
-    2: { title: "What services do you offer?", subtitle: `Select the services you provide${primaryCategory ? ` in ${primaryCategory.name}` : ""}, then add prices and durations. You can add more or change details later.` },
-    3: { title: "Where do you work?", subtitle: "Tell customers where you're based and how you provide services. Your home address is never required." },
-    4: { title: "Show off your work", subtitle: "Add photos or videos of your work with captions, service categories and optional linked services. This step is optional." },
-    5: { title: "When are you available?", subtitle: "Set your typical working hours and optional breaks. You can block specific dates later from your dashboard." },
-    6: { title: "Review and finish", subtitle: "Check everything below before publishing your profile. You can edit any section before you complete." },
+    1: { title: "Tell customers who you are", subtitle: "Your professional display name is how you'll appear on Blook — it can be your own name or your studio name. Your primary category decides which categories and sub-services you can post under." },
+    2: { title: "Where do you work?", subtitle: "Tell customers where you're based and how you provide services. Your home address is never required." },
+    3: { title: "Show off your work", subtitle: "Add photos or videos of your work. Choose a category and sub-service for each post so customers see exactly what the look is. This step is optional." },
+    4: { title: "When are you available?", subtitle: "Set your typical working hours and optional breaks. You can block specific dates later from your dashboard." },
+    5: { title: "Review and finish", subtitle: "Check everything below before publishing your profile. You can edit any section before you complete." },
   };
   const heading = headings[step] ?? headings[1]!;
 
@@ -297,23 +268,17 @@ export default function ProfessionalOnboardingPage() {
                   </button>
                 ))}
               </div>
-              <span className="field-hint">This controls which service and portfolio categories you can use. Choose carefully — it can only be changed while your profile has no work outside the new category.</span>
+              <span className="field-hint">This controls which categories and sub-services you can post under. Choose carefully — it can only be changed while your profile has no work outside the new category.</span>
             </div>
             <label className="field">
               Professional bio <span className="field-hint">(optional)</span>
               <textarea maxLength={1500} value={bio} placeholder="Tell customers about your style, experience and what makes your work special." onChange={(event) => setBio(event.target.value)} />
             </label>
-            <div className="field-row">
-              <label className="field">
-                Years of experience <span className="field-hint">(optional)</span>
-                <input type="number" inputMode="numeric" min={0} max={70} value={yearsExperience} placeholder="e.g. 3" onChange={(event) => setYearsExperience(event.target.value)} />
-              </label>
-            </div>
             <MediaPicker value={profileImage} onChange={setProfileImage} purpose="avatar" label="Profile picture (optional)" hint="This is the photo customers see on your public profile." circular />
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <span className="ob-footnote" style={{ margin: 0 }}>Step 1 of 6</span>
+            <span className="ob-footnote" style={{ margin: 0 }}>Step 1 of 5</span>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void saveProfileStep()}>
                 {busy ? "Saving…" : "Save and continue"}
@@ -325,26 +290,6 @@ export default function ProfessionalOnboardingPage() {
       )}
 
       {step === 2 && (
-        <div className="ob-card">
-          {allowedCategories.length === 0 ? (
-            <p className="alert alert-warn">Go back to step 1 and choose your primary professional category first.</p>
-          ) : (
-            <ServiceEditor categories={allowedCategories} services={services} onChange={setServices} />
-          )}
-          {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
-          <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(1)}><Icon name="back" size={16} /> Back</button>
-            <div className="ob-actions-right">
-              <button type="button" className="btn btn-primary btn-lg" disabled={busy || allowedCategories.length === 0} onClick={() => void saveServicesStep()}>
-                {busy ? "Saving…" : "Save and continue"}
-                <Icon name="arrow" size={17} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {step === 3 && (
         <div className="ob-card">
           <div className="form-grid">
             <div className="field-row-3">
@@ -392,7 +337,7 @@ export default function ProfessionalOnboardingPage() {
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(2)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(1)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void saveLocationStep()}>
                 {busy ? "Saving…" : "Save and continue"}
@@ -403,14 +348,13 @@ export default function ProfessionalOnboardingPage() {
         </div>
       )}
 
-      {step === 4 && (
+      {step === 3 && (
         <div className="ob-card">
-          {allowedCategoryOptions.length === 0 ? (
+          {allowedCategories.length === 0 ? (
             <p className="alert alert-warn">Go back to step 1 and choose your primary professional category first.</p>
           ) : (
             <PortfolioEditor
-              categories={allowedCategoryOptions}
-              services={(provider?.services ?? []).map((service) => ({ id: service.id, name: service.name }))}
+              categories={allowedCategories}
               drafts={portfolioDrafts}
               onChange={setPortfolioDrafts}
             />
@@ -425,10 +369,10 @@ export default function ProfessionalOnboardingPage() {
           )}
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(3)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(2)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void savePortfolioStep(true)}>Skip for now</button>
-              <button type="button" className="btn btn-primary btn-lg" disabled={busy || portfolioDrafts.some((draft) => !draft.categoryId)} onClick={() => void savePortfolioStep(false)}>
+              <button type="button" className="btn btn-primary btn-lg" disabled={busy || portfolioDrafts.some((draft) => !draft.categoryId || !draft.templateId)} onClick={() => void savePortfolioStep(false)}>
                 {busy ? "Uploading…" : "Save and continue"}
                 <Icon name="arrow" size={17} />
               </button>
@@ -437,12 +381,12 @@ export default function ProfessionalOnboardingPage() {
         </div>
       )}
 
-      {step === 5 && (
+      {step === 4 && (
         <div className="ob-card">
           <HoursEditor hours={hours} onChange={setHours} />
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(4)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(3)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <button type="button" className="btn btn-outline" disabled={busy} onClick={() => void saveAvailabilityStep(true)}>Skip for now</button>
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void saveAvailabilityStep(false)}>
@@ -454,7 +398,7 @@ export default function ProfessionalOnboardingPage() {
         </div>
       )}
 
-      {step === 6 && provider && (
+      {step === 5 && provider && (
         <>
           <div className="ob-card">
             <div className="ob-section">
@@ -468,33 +412,15 @@ export default function ProfessionalOnboardingPage() {
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 18, letterSpacing: "-.3px" }}>{provider.businessName}</h3>
-                  <p className="row-meta" style={{ marginTop: 4 }}>{provider.primaryCategory?.name ?? "Category not set"}{provider.yearsExperience != null ? ` · ${provider.yearsExperience} years experience` : ""}</p>
+                  <p className="row-meta" style={{ marginTop: 4 }}>{provider.primaryCategory?.name ?? "Category not set"}</p>
                   {provider.description && <p className="row-meta" style={{ marginTop: 6 }}>{provider.description}</p>}
                 </div>
               </div>
             </div>
             <div className="ob-section">
               <div className="panel-head">
-                <p className="ob-section-title" style={{ margin: 0 }}>Services</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(2)}>Edit</button>
-              </div>
-              {provider.services.length === 0 ? (
-                <p className="field-hint" style={{ marginTop: 8 }}>No services yet. You can add them now or from your dashboard.</p>
-              ) : (
-                <div className="summary-list" style={{ marginTop: 8 }}>
-                  {provider.services.map((service) => (
-                    <div key={service.id} className="summary-row">
-                      <dt>{service.name} · {service.category?.name}</dt>
-                      <dd>{service.pricingType === "CONSULTATION" ? "Price on consultation" : `${service.pricingType === "STARTING_FROM" ? "From " : ""}${new Intl.NumberFormat("en-NG", { style: "currency", currency: service.currency || "NGN", maximumFractionDigits: 0 }).format(service.price / 100)}`} · {service.durationMinutes} min</dd>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="ob-section">
-              <div className="panel-head">
                 <p className="ob-section-title" style={{ margin: 0 }}>Location & arrangements</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(3)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(2)}>Edit</button>
               </div>
               <div className="summary-list" style={{ marginTop: 8 }}>
                 <div className="summary-row"><dt>Location</dt><dd>{[provider.locations[0]?.area, provider.locations[0]?.city, provider.locations[0]?.state, provider.locations[0]?.country].filter(Boolean).join(", ") || "Not set"}</dd></div>
@@ -504,7 +430,7 @@ export default function ProfessionalOnboardingPage() {
             <div className="ob-section">
               <div className="panel-head">
                 <p className="ob-section-title" style={{ margin: 0 }}>Portfolio</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(4)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(3)}>Edit</button>
               </div>
               {provider.posts.length === 0 ? (
                 <p className="field-hint" style={{ marginTop: 8 }}>No portfolio posts yet — you can add your first work from your dashboard.</p>
@@ -517,7 +443,7 @@ export default function ProfessionalOnboardingPage() {
             <div className="ob-section">
               <div className="panel-head">
                 <p className="ob-section-title" style={{ margin: 0 }}>Availability</p>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(5)}>Edit</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo(4)}>Edit</button>
               </div>
               {provider.hours.length === 0 ? (
                 <p className="field-hint" style={{ marginTop: 8 }}>No working hours set yet. Customers won't be able to book until you add hours.</p>
@@ -535,7 +461,7 @@ export default function ProfessionalOnboardingPage() {
           </div>
           {error && <p className="alert alert-error" role="alert" style={{ marginTop: 14 }}>{error}</p>}
           <div className="ob-actions">
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(5)}><Icon name="back" size={16} /> Back</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => goTo(4)}><Icon name="back" size={16} /> Back</button>
             <div className="ob-actions-right">
               <span className="ob-footnote" style={{ margin: 0 }}>Your profile becomes public when you finish.</span>
               <button type="button" className="btn btn-primary btn-lg" disabled={busy} onClick={() => void completeOnboarding()}>

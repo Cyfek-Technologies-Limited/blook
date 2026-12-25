@@ -89,6 +89,7 @@ const portfolioMediaSchema = z.object({
 const portfolioPostSchema = z.object({
   caption: z.string().trim().max(2000).nullable().optional(),
   categoryId: z.string().min(1, "Choose a category for this post"),
+  templateId: z.string().min(1, "Choose a sub-service for this post"),
   serviceId: z.string().min(1).nullable().optional(),
   staffId: z.string().min(1).nullable().optional(),
   locationId: z.string().min(1).nullable().optional(),
@@ -108,6 +109,7 @@ const providerInclude = {
     include: {
       media: { orderBy: { displayOrder: "asc" as const } },
       category: { select: { id: true, name: true, slug: true } },
+      template: { select: { id: true, name: true } },
       service: { select: { id: true, name: true } },
       staff: { select: { id: true, name: true } },
     },
@@ -261,6 +263,10 @@ async function savePortfolioPosts(
       const blocked = await prisma.category.findUnique({ where: { id: input.categoryId }, select: { name: true } });
       return { error: fail(`You cannot add ${blocked?.name ?? "that"} portfolio posts under this account.`, 403, "CATEGORY_NOT_ALLOWED") } as const;
     }
+    const template = await prisma.serviceTemplate.findFirst({ where: { id: input.templateId, categoryId: input.categoryId, isActive: true }, select: { id: true } });
+    if (!template) {
+      return { error: fail("Choose a valid sub-service for this post.", 422, "VALIDATION_ERROR") } as const;
+    }
     if (input.serviceId && !(await prisma.service.count({ where: { id: input.serviceId, vendorId: vendor.id, isActive: true } }))) {
       return { error: fail("The selected service does not belong to this profile.", 404, "SERVICE_NOT_FOUND") } as const;
     }
@@ -281,6 +287,7 @@ async function savePortfolioPosts(
       data: {
         vendorId: vendor.id,
         categoryId: input.categoryId,
+        templateId: template.id,
         serviceId: input.serviceId ?? null,
         staffId,
         locationId,
@@ -512,11 +519,11 @@ async function professionalOnboarding(request: Request, segments: string[]) {
     await prisma.$transaction(async (tx) => {
       await tx.vendor.update({
         where: { id: vendor.id },
-        data: { onboardingCompleted: true, onboardingStep: 6, verificationStatus: "APPROVED", isPublished: true, isActive: true },
+        data: { onboardingCompleted: true, onboardingStep: 5, verificationStatus: "APPROVED", isPublished: true, isActive: true },
       });
       await tx.user.update({
         where: { id: auth.user.id },
-        data: { onboardingStatus: "COMPLETED", onboardingCompletedAt: new Date(), onboardingStep: 6, accountPurpose: "PROFESSIONAL", role: "VENDOR" },
+        data: { onboardingStatus: "COMPLETED", onboardingCompletedAt: new Date(), onboardingStep: 5, accountPurpose: "PROFESSIONAL", role: "VENDOR" },
       });
     });
     return ok({ destination: "/dashboard", slug: vendor.slug });
@@ -531,7 +538,7 @@ async function professionalOnboarding(request: Request, segments: string[]) {
   if (!segments.length && request.method === "PUT") {
     if (state.status === "COMPLETED") return fail("Your onboarding is already complete. Update your profile from dashboard settings.", 409, "ONBOARDING_COMPLETE");
     const raw = (await body(request)) as { step?: unknown; data?: unknown };
-    const step = z.number().int().min(1).max(5).parse(raw.step);
+    const step = z.number().int().min(1).max(4).parse(raw.step);
     const data = raw.data ?? {};
     let vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } });
 
@@ -540,7 +547,6 @@ async function professionalOnboarding(request: Request, segments: string[]) {
         displayName: z.string().trim().min(2, "Professional display name is required").max(80),
         primaryCategoryId: z.string().min(1, "Choose your primary professional category"),
         bio: optionalText(1500),
-        yearsExperience: z.number().int().min(0).max(70).nullable().optional(),
         profileImage: mediaUrl.nullable().optional(),
       }).parse(data);
       const primary = await prisma.category.findFirst({ where: { id: input.primaryCategoryId, kind: "PROFESSIONAL", isActive: true } });
@@ -562,7 +568,6 @@ async function professionalOnboarding(request: Request, segments: string[]) {
           data: {
             businessName: input.displayName,
             description: input.bio ?? null,
-            yearsExperience: input.yearsExperience ?? null,
             ...(input.profileImage !== undefined ? { profileImage: input.profileImage } : {}),
             primaryCategoryId: input.primaryCategoryId,
             onboardingStep: Math.max(vendor.onboardingStep, 1),
@@ -576,7 +581,6 @@ async function professionalOnboarding(request: Request, segments: string[]) {
             slug: await uniqueProviderSlug(auth.user.username ?? input.displayName),
             businessName: input.displayName,
             description: input.bio ?? null,
-            yearsExperience: input.yearsExperience ?? null,
             profileImage: input.profileImage ?? null,
             primaryCategoryId: input.primaryCategoryId,
             profileType: "PROFESSIONAL",
@@ -591,15 +595,6 @@ async function professionalOnboarding(request: Request, segments: string[]) {
       if (!vendor || vendor.profileType !== "PROFESSIONAL") return fail("Complete your professional details first.", 409, "ONBOARDING_INCOMPLETE");
 
       if (step === 2) {
-        const input = z.object({ services: z.array(serviceInputSchema).max(60).default([]) }).parse(data);
-        if (input.services.length) {
-          const result = await saveServicesForVendor(vendor, input.services);
-          if ("error" in result) return result.error;
-        }
-        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 2) } });
-      }
-
-      if (step === 3) {
         const input = z.object({
           country: z.string().trim().min(2, "Country is required").max(80),
           state: z.string().trim().min(1, "State is required").max(100),
@@ -627,21 +622,21 @@ async function professionalOnboarding(request: Request, segments: string[]) {
         await prisma.$transaction(async (tx) => {
           if (existingLocation) await tx.vendorLocation.update({ where: { id: existingLocation.id }, data: locationData });
           else await tx.vendorLocation.create({ data: { ...locationData, vendorId: currentVendor.id } });
-          await tx.vendor.update({ where: { id: currentVendor.id }, data: { workArrangements: input.workArrangements, onboardingStep: Math.max(currentVendor.onboardingStep, 3) } });
+          await tx.vendor.update({ where: { id: currentVendor.id }, data: { workArrangements: input.workArrangements, onboardingStep: Math.max(currentVendor.onboardingStep, 2) } });
         });
         vendor = await prisma.vendor.findUniqueOrThrow({ where: { id: currentVendor.id } });
       }
 
-      if (step === 4) {
+      if (step === 3) {
         const input = z.object({ posts: z.array(portfolioPostSchema).max(12).default([]) }).parse(data);
         if (input.posts.length) {
           const result = await savePortfolioPosts(vendor, input.posts);
           if ("error" in result) return result.error;
         }
-        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 4) } });
+        vendor = await prisma.vendor.update({ where: { id: vendor.id }, data: { onboardingStep: Math.max(vendor.onboardingStep, 3) } });
       }
 
-      if (step === 5) {
+      if (step === 4) {
         const input = z.object({ availability: z.array(hourSchema).max(7).default([]) }).parse(data);
         const hoursError = validateHours(input.availability);
         if (hoursError) return fail(hoursError, 422, "VALIDATION_ERROR");
@@ -649,7 +644,7 @@ async function professionalOnboarding(request: Request, segments: string[]) {
         await prisma.$transaction(async (tx) => {
           await tx.businessHour.deleteMany({ where: { vendorId: currentVendor.id } });
           if (input.availability.length) await tx.businessHour.createMany({ data: input.availability.map((hour) => ({ ...hour, vendorId: currentVendor.id })) });
-          await tx.vendor.update({ where: { id: currentVendor.id }, data: { onboardingStep: Math.max(currentVendor.onboardingStep, 5) } });
+          await tx.vendor.update({ where: { id: currentVendor.id }, data: { onboardingStep: Math.max(currentVendor.onboardingStep, 4) } });
         });
         vendor = await prisma.vendor.findUniqueOrThrow({ where: { id: currentVendor.id } });
       }

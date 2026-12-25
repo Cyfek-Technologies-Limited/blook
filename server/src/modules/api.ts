@@ -35,6 +35,29 @@ function categoryBlockedMessage(vendor: { profileType: "PROFESSIONAL" | "BUSINES
     ? `Your professional category does not allow ${categoryName} services or posts.`
     : `Your selected business categories do not support ${categoryName}.`;
 }
+async function resolvePostTaxonomy(
+  vendor: { id: string; profileType: "PROFESSIONAL" | "BUSINESS"; primaryCategoryId: string | null },
+  input: { categoryId?: string; templateId?: string | null },
+  current?: { categoryId: string; templateId: string | null },
+) {
+  const categoryId = input.categoryId ?? current?.categoryId;
+  if (!categoryId) return { error: fail("Choose a category for this post.", 422, "VALIDATION_ERROR") } as const;
+  const categoryChanged = !current || categoryId !== current.categoryId;
+  if (categoryChanged) {
+    const category = await prisma.category.findFirst({ where: { id: categoryId, isActive: true, kind: "SERVICE" }, select: { name: true } });
+    if (!category) return { error: fail("Category not found", 404, "NOT_FOUND") } as const;
+    const { allowed, ids } = await providerCategoryAccess(vendor);
+    if (!allowed.length) return { error: fail("Choose your service categories before adding portfolio posts.", 409, "NO_SERVICE_CATEGORIES") } as const;
+    if (!ids.has(categoryId)) return { error: fail(categoryBlockedMessage(vendor, category.name), 403, "CATEGORY_NOT_ALLOWED") } as const;
+  }
+  const templateId = input.templateId !== undefined ? input.templateId : current?.templateId;
+  if (!current || categoryChanged || input.templateId !== undefined) {
+    if (!templateId) return { error: fail(current && categoryChanged ? "Choose a sub-service for the new category." : "Choose a sub-service for this post.", 422, "VALIDATION_ERROR") } as const;
+    const template = await prisma.serviceTemplate.findFirst({ where: { id: templateId, categoryId, isActive: true }, select: { id: true } });
+    if (!template) return { error: fail("Choose a valid sub-service for this category.", 422, "VALIDATION_ERROR") } as const;
+  }
+  return { categoryId, templateId: templateId ?? null } as const;
+}
 
 export async function users({ request, segments }: Params) {
   if (segments[0] === "me" && request.method === "GET") {
@@ -70,7 +93,7 @@ export async function vendors({ request, segments }: Params) {
   }
   if (segments[0] && segments[0] !== "me" && segments[1] === "posts" && request.method === "GET") {
     const vendor = await prisma.vendor.findFirst({ where: { OR: [{ id: segments[0] }, { slug: segments[0] }], isActive: true, verificationStatus: "APPROVED" }, select: { id: true } }); if (!vendor) return fail("Vendor not found", 404);
-    const { take, cursor } = cursorPage(url); const rows = await prisma.post.findMany({ where: { vendorId: vendor.id, status: "PUBLISHED" }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), orderBy: { createdAt: "desc" }, include: { media: { orderBy: { displayOrder: "asc" } }, service: true, category: true } }); const page = pageResult(rows, take); return ok(page.data, 200, page.meta);
+    const { take, cursor } = cursorPage(url); const rows = await prisma.post.findMany({ where: { vendorId: vendor.id, status: "PUBLISHED" }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), orderBy: { createdAt: "desc" }, include: { media: { orderBy: { displayOrder: "asc" } }, service: true, category: true, template: { select: { id: true, name: true } } } }); const page = pageResult(rows, take); return ok(page.data, 200, page.meta);
   }
   if (segments[0] && segments[0] !== "me" && segments[1] === "locations") {
     const vendor = await prisma.vendor.findFirst({ where: { OR: [{ id: segments[0] }, { slug: segments[0] }], isActive: true } }); if (!vendor) return fail("Vendor not found", 404);
@@ -126,7 +149,7 @@ export async function vendors({ request, segments }: Params) {
   }
   const slugOrId = segments[0];
   if (slugOrId && request.method === "GET") {
-    const vendor = await prisma.vendor.findFirst({ where: { OR: [{ slug: slugOrId }, { id: slugOrId }], isActive: true, verificationStatus: "APPROVED" }, include: { primaryCategory: { select: { id: true, name: true, slug: true } }, serviceCategories: { where: { isActive: true, kind: "SERVICE" }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true, slug: true } }, locations: { where: { isActive: true }, orderBy: [{ isPrimary: "desc" }] }, hours: { orderBy: { dayOfWeek: "asc" } }, staff: { where: { isActive: true, acceptedAt: { not: null } }, select: { id: true, name: true, title: true, profileImage: true, role: true, services: { where: { isActive: true }, select: { id: true, name: true } }, user: { select: { username: true } } } }, services: { where: { isActive: true }, include: { category: true }, orderBy: { createdAt: "desc" } }, posts: { where: { status: "PUBLISHED" }, take: 12, orderBy: { createdAt: "desc" }, include: { media: { orderBy: { displayOrder: "asc" } }, _count: { select: { likes: true, comments: true } } } }, _count: { select: { follows: true } } } });
+    const vendor = await prisma.vendor.findFirst({ where: { OR: [{ slug: slugOrId }, { id: slugOrId }], isActive: true, verificationStatus: "APPROVED" }, include: { primaryCategory: { select: { id: true, name: true, slug: true } }, serviceCategories: { where: { isActive: true, kind: "SERVICE" }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true, slug: true } }, locations: { where: { isActive: true }, orderBy: [{ isPrimary: "desc" }] }, hours: { orderBy: { dayOfWeek: "asc" } }, staff: { where: { isActive: true, acceptedAt: { not: null } }, select: { id: true, name: true, title: true, profileImage: true, role: true, services: { where: { isActive: true }, select: { id: true, name: true } }, user: { select: { username: true } } } }, services: { where: { isActive: true }, include: { category: true }, orderBy: { createdAt: "desc" } }, posts: { where: { status: "PUBLISHED" }, take: 12, orderBy: { createdAt: "desc" }, include: { media: { orderBy: { displayOrder: "asc" } }, template: { select: { id: true, name: true } }, _count: { select: { likes: true, comments: true } } } }, _count: { select: { follows: true } } } });
     return vendor ? ok(vendor) : fail("Vendor not found", 404, "NOT_FOUND");
   }
   return fail("Route not found", 404, "NOT_FOUND");
@@ -206,40 +229,39 @@ export async function posts({ request, segments }: Params) {
   if (ownerMode) segments = segments.slice(1);
   if (!ownerMode && !segments.length && request.method === "GET") {
     const { take, cursor } = cursorPage(url); const category = url.searchParams.get("category"); const q = url.searchParams.get("q");
-    const rows = await prisma.post.findMany({ where: { status: "PUBLISHED", ...(category ? { category: { slug: category } } : {}), ...(q ? { caption: { contains: q, mode: "insensitive" } } : {}) }, orderBy: { createdAt: "desc" }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), include: { vendor: { select: { id: true, slug: true, businessName: true, profileImage: true, averageRating: true, profileType: true } }, service: { select: { name: true, price: true, currency: true } }, category: { select: { name: true, slug: true } }, staff: { select: { id: true, name: true } }, media: { orderBy: { displayOrder: "asc" } }, _count: { select: { likes: true, comments: true } }, ...(user ? { likes: { where: { userId: user.id }, select: { id: true } }, saves: { where: { userId: user.id }, select: { id: true } } } : {}) } });
+    const rows = await prisma.post.findMany({ where: { status: "PUBLISHED", ...(category ? { category: { slug: category } } : {}), ...(q ? { caption: { contains: q, mode: "insensitive" } } : {}) }, orderBy: { createdAt: "desc" }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), include: { vendor: { select: { id: true, slug: true, businessName: true, profileImage: true, averageRating: true, profileType: true } }, service: { select: { name: true, price: true, currency: true } }, category: { select: { name: true, slug: true } }, template: { select: { id: true, name: true } }, staff: { select: { id: true, name: true } }, media: { orderBy: { displayOrder: "asc" } }, _count: { select: { likes: true, comments: true } }, ...(user ? { likes: { where: { userId: user.id }, select: { id: true } }, saves: { where: { userId: user.id }, select: { id: true } } } : {}) } });
     const page = pageResult(rows, take); return ok(page.data, 200, page.meta);
   }
   if ((segments[0] === "me" || ownerMode && !segments.length || !segments.length) && request.method === "POST") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; const vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } }); if (!vendor) return fail("Vendor profile required", 403, "FORBIDDEN");
     if (!vendor.onboardingCompleted) return fail("Complete onboarding before publishing portfolio posts.", 403, "ONBOARDING_REQUIRED");
-    const input = z.object({ categoryId: z.string(), serviceId: z.string().optional(), staffId: z.string().optional(), locationId: z.string().optional(), caption: z.string().max(5000).optional(), status: z.enum(["DRAFT","PUBLISHED"]).default("PUBLISHED"), media: z.array(z.object({ mediaUrl: uploadedMediaUrl, thumbnailUrl: uploadedMediaUrl.optional(), mediaType: z.enum(["IMAGE","VIDEO"]).default("IMAGE"), width: z.number().int().optional(), height: z.number().int().optional() })).min(1).max(10) }).parse(await body(request));
-    const category = await prisma.category.findFirst({ where: { id: input.categoryId, isActive: true, kind: "SERVICE" }, select: { name: true } }); if (!category) return fail("Category not found", 404, "NOT_FOUND");
-    const { allowed, ids } = await providerCategoryAccess(vendor);
-    if (!allowed.length) return fail("Choose your service categories before adding portfolio posts.", 409, "NO_SERVICE_CATEGORIES");
-    if (!ids.has(input.categoryId)) return fail(categoryBlockedMessage(vendor, category.name), 403, "CATEGORY_NOT_ALLOWED");
+    const input = z.object({ categoryId: z.string(), templateId: z.string().min(1, "Choose a sub-service for this post"), serviceId: z.string().optional(), staffId: z.string().optional(), locationId: z.string().optional(), caption: z.string().max(5000).optional(), status: z.enum(["DRAFT","PUBLISHED"]).default("PUBLISHED"), media: z.array(z.object({ mediaUrl: uploadedMediaUrl, thumbnailUrl: uploadedMediaUrl.optional(), mediaType: z.enum(["IMAGE","VIDEO"]).default("IMAGE"), width: z.number().int().optional(), height: z.number().int().optional() })).min(1).max(10) }).parse(await body(request));
+    const placement = await resolvePostTaxonomy(vendor, input); if ("error" in placement) return placement.error;
     if (input.serviceId && !(await prisma.service.count({ where: { id: input.serviceId, vendorId: vendor.id } }))) return fail("Service not found for this vendor", 404, "NOT_FOUND");
     if (input.staffId && (vendor.profileType !== "BUSINESS" || !(await prisma.vendorStaff.count({ where: { id: input.staffId, vendorId: vendor.id, isActive: true } })))) return fail("Staff member not found for this business", 404, "NOT_FOUND");
     if (input.locationId && !(await prisma.vendorLocation.count({ where: { id: input.locationId, vendorId: vendor.id } }))) return fail("Location not found for this vendor", 404, "NOT_FOUND");
-    const record = await prisma.post.create({ data: { vendorId: vendor.id, categoryId: input.categoryId, serviceId: input.serviceId, staffId: input.staffId, locationId: input.locationId, caption: input.caption, status: input.status, media: { create: input.media.map((m, displayOrder) => ({ ...m, displayOrder })) } }, include: { media: true } }); return ok(record, 201);
+    const record = await prisma.post.create({ data: { vendorId: vendor.id, categoryId: placement.categoryId, templateId: placement.templateId, serviceId: input.serviceId, staffId: input.staffId, locationId: input.locationId, caption: input.caption, status: input.status, media: { create: input.media.map((m, displayOrder) => ({ ...m, displayOrder })) } }, include: { media: true } }); return ok(record, 201);
   }
   if (ownerMode && !segments.length && request.method === "GET") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; const vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } }); if (!vendor) return fail("Vendor not found", 404);
-    const { take, cursor } = cursorPage(url); const rows = await prisma.post.findMany({ where: { vendorId: vendor.id }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), orderBy: { createdAt: "desc" }, include: { media: { orderBy: { displayOrder: "asc" } }, category: true, service: true, staff: { select: { id: true, name: true } }, _count: { select: { likes: true, comments: true } } } }); const page = pageResult(rows, take); return ok(page.data, 200, page.meta);
+    const { take, cursor } = cursorPage(url); const rows = await prisma.post.findMany({ where: { vendorId: vendor.id }, take: take + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), orderBy: { createdAt: "desc" }, include: { media: { orderBy: { displayOrder: "asc" } }, category: true, template: { select: { id: true, name: true } }, service: true, staff: { select: { id: true, name: true } }, _count: { select: { likes: true, comments: true } } } }); const page = pageResult(rows, take); return ok(page.data, 200, page.meta);
   }
   if (segments[0] === "me" && segments[1]) {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; const vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } }); if (!vendor) return fail("Vendor not found", 404, "NOT_FOUND");
     const id = segments[1]; const own = await prisma.post.findFirst({ where: { id, vendorId: vendor.id } }); if (!own) return fail("Post not found", 404, "NOT_FOUND");
-    if (request.method === "PATCH") { const input = z.object({ caption: z.string().max(5000).nullable().optional(), status: z.enum(["DRAFT","PUBLISHED","ARCHIVED"]).optional(), categoryId: z.string().optional(), serviceId: z.string().nullable().optional(), staffId: z.string().nullable().optional(), locationId: z.string().nullable().optional() }).parse(await body(request)); if (input.categoryId && input.categoryId !== own.categoryId) { const category = await prisma.category.findFirst({ where: { id: input.categoryId, isActive: true, kind: "SERVICE" }, select: { name: true } }); if (!category) return fail("Category not found", 404, "NOT_FOUND"); const { ids } = await providerCategoryAccess(vendor); if (!ids.has(input.categoryId)) return fail(categoryBlockedMessage(vendor, category.name), 403, "CATEGORY_NOT_ALLOWED"); } if (input.serviceId && !(await prisma.service.count({ where: { id: input.serviceId, vendorId: vendor.id } }))) return fail("Service not found for this vendor", 404, "NOT_FOUND"); if (input.staffId) { if (vendor.profileType !== "BUSINESS" || !(await prisma.vendorStaff.count({ where: { id: input.staffId, vendorId: vendor.id, isActive: true } }))) return fail("Staff member not found for this business", 404, "NOT_FOUND"); } if (input.locationId && !(await prisma.vendorLocation.count({ where: { id: input.locationId, vendorId: vendor.id } }))) return fail("Location not found for this vendor", 404, "NOT_FOUND"); return ok(await prisma.post.update({ where: { id }, data: input })); }
+    if (request.method === "PATCH") { const input = z.object({ caption: z.string().max(5000).nullable().optional(), status: z.enum(["DRAFT","PUBLISHED","ARCHIVED"]).optional(), categoryId: z.string().optional(), templateId: z.string().nullable().optional(), serviceId: z.string().nullable().optional(), staffId: z.string().nullable().optional(), locationId: z.string().nullable().optional() }).parse(await body(request)); const placement = await resolvePostTaxonomy(vendor, input, own); if ("error" in placement) return placement.error; if (input.serviceId && !(await prisma.service.count({ where: { id: input.serviceId, vendorId: vendor.id } }))) return fail("Service not found for this vendor", 404, "NOT_FOUND"); if (input.staffId) { if (vendor.profileType !== "BUSINESS" || !(await prisma.vendorStaff.count({ where: { id: input.staffId, vendorId: vendor.id, isActive: true } }))) return fail("Staff member not found for this business", 404, "NOT_FOUND"); } if (input.locationId && !(await prisma.vendorLocation.count({ where: { id: input.locationId, vendorId: vendor.id } }))) return fail("Location not found for this vendor", 404, "NOT_FOUND"); return ok(await prisma.post.update({ where: { id }, data: { ...input, ...placement } })); }
     if (request.method === "DELETE") return ok(await prisma.post.update({ where: { id }, data: { status: "ARCHIVED" } }));
   }
   if (segments[0] && !["like", "save", "comments"].includes(segments[1] ?? "") && request.method === "GET") {
-    const p = await prisma.post.findFirst({ where: { id: segments[0], status: "PUBLISHED" }, include: { vendor: true, service: true, category: true, media: { orderBy: { displayOrder: "asc" } }, _count: { select: { likes: true, comments: true } }, ...(user ? { likes: { where: { userId: user.id }, select: { id: true } }, saves: { where: { userId: user.id }, select: { id: true } } } : {}) } }); return p ? ok(p) : fail("Post not found", 404, "NOT_FOUND");
+    const p = await prisma.post.findFirst({ where: { id: segments[0], status: "PUBLISHED" }, include: { vendor: true, service: true, category: true, template: { select: { id: true, name: true } }, media: { orderBy: { displayOrder: "asc" } }, _count: { select: { likes: true, comments: true } }, ...(user ? { likes: { where: { userId: user.id }, select: { id: true } }, saves: { where: { userId: user.id }, select: { id: true } } } : {}) } }); return p ? ok(p) : fail("Post not found", 404, "NOT_FOUND");
   }
   if (segments[0] && ["PATCH", "DELETE"].includes(request.method)) {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; const vendor = await prisma.vendor.findUnique({ where: { userId: auth.user.id } }); if (!vendor) return fail("Vendor not found", 404);
-    const id = segments[0]; if (!(await prisma.post.count({ where: { id, vendorId: vendor.id } }))) return fail("Post not found", 404);
+    const id = segments[0]; const own = await prisma.post.findFirst({ where: { id, vendorId: vendor.id }, select: { id: true, categoryId: true, templateId: true } }); if (!own) return fail("Post not found", 404);
     if (request.method === "DELETE") return ok(await prisma.post.update({ where: { id }, data: { status: "ARCHIVED" } }));
-    const input = z.object({ caption: z.string().max(5000).nullable().optional(), status: z.enum(["DRAFT","PUBLISHED","ARCHIVED"]).optional() }).parse(await body(request)); return ok(await prisma.post.update({ where: { id }, data: input }));
+    const input = z.object({ caption: z.string().max(5000).nullable().optional(), status: z.enum(["DRAFT","PUBLISHED","ARCHIVED"]).optional(), categoryId: z.string().optional(), templateId: z.string().nullable().optional() }).parse(await body(request));
+    const placement = await resolvePostTaxonomy(vendor, input, own); if ("error" in placement) return placement.error;
+    return ok(await prisma.post.update({ where: { id }, data: { ...input, ...placement } }));
   }
   if (segments[0] && segments[1] === "like" && request.method === "POST") {
     const auth = await requireUser(request); if ("response" in auth) return auth.response; if (!(await prisma.post.count({ where: { id: segments[0], status: "PUBLISHED" } }))) return fail("Post not found", 404, "NOT_FOUND");

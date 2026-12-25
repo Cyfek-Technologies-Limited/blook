@@ -8,6 +8,7 @@ export type FeedPost = {
   vendor?: { id: string; slug: string; businessName: string; profileImage?: string | null };
   service?: { name: string; price: number; currency: string } | null;
   category?: { name: string; slug: string };
+  template?: { id?: string; name: string } | null;
   media?: { mediaUrl: string; thumbnailUrl?: string | null; mediaType?: "IMAGE" | "VIDEO"; width?: number | null; height?: number | null }[];
   location?: { city?: string; state?: string } | null;
   _count?: { likes: number; comments: number };
